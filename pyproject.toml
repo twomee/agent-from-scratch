@@ -9,7 +9,7 @@ dependencies = [
 ]
 
 [project.scripts]
-agent-from-scratch = "agent_from_scratch:main"
+agent-from-scratch = "agent_from_scratch.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
