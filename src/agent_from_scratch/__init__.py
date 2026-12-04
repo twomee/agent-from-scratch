@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from agent-from-scratch!")
+"""An LLM agent built by hand. See GUIDE.md."""
