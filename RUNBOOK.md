@@ -1,150 +1,366 @@
 # Runbook
 
-How to set up, run every part, and investigate what happened. All commands run from the repo
-root. The theory is in [GUIDE.md](GUIDE.md); the one-page summary is
-[docs/part-summaries.pdf](docs/part-summaries.pdf).
+Redo every part on your own: setup, then one **lab** per part with the exact commands in order,
+then how to investigate what happened. The theory is in [GUIDE.md](GUIDE.md); the one-page
+summary is [docs/part-summaries.pdf](docs/part-summaries.pdf).
+
+Each lab has the same shape:
+- **Goal:** what the part proves.
+- **Predict:** write your answer down *before* running. That's the learning step.
+- **Run:** copy-paste, in order.
+- **Look at:** what in the output answers the prediction.
+- **What we got:** the numbers from our runs (qwen3.5:9b). Yours will differ a little: the
+  model is non-deterministic, which is the point of Part 8.
+
+---
 
 ## 1. Setup (once)
 
-**The model:** `qwen3.5:9b` on a local [Ollama](https://ollama.com) (about 6.5 GB; fits a 12 GB
-GPU).
-
 ```bash
-ollama pull qwen3.5:9b                      # download the model
-ollama list                                 # check: qwen3.5:9b is listed
-uv sync                                     # install the project and dev tools
+cd ~/Documents/agent-from-scratch
+ollama pull qwen3.5:9b                      # the model, about 6.5 GB
+uv sync                                     # the project and dev tools
 uv run pre-commit install                   # lint + secret scan before every commit
-cp .env.example .env                        # then edit .env (see below)
+cp .env.example .env
 ```
 
-**`.env`** (gitignored; never commit it):
-
-| Variable | Value | Needed for |
-|---|---|---|
-| `OLLAMA_URL` | `http://localhost:11434` | everything that calls the model |
-| `MODEL` | `qwen3.5:9b` | everything that calls the model |
-| `LLM_TIMEOUT_SECONDS` | `120` (optional) | slow machines |
-| `MCP_URL` | `http://127.0.0.1:8765/mcp` | step 7 only |
-| `MCP_TOKEN` | a generated secret (below) | step 7 only |
+Edit `.env` so it has these (it's gitignored; never commit it):
 
 ```bash
-python3 -c 'import secrets; print(secrets.token_urlsafe(32))'   # a token for MCP_TOKEN
+OLLAMA_URL=http://localhost:11434
+MODEL=qwen3.5:9b
+LLM_TIMEOUT_SECONDS=120
+MCP_URL=http://127.0.0.1:8765/mcp
+MCP_TOKEN=<generated, see below>
+```
+
+```bash
+python3 -c 'import secrets; print(secrets.token_urlsafe(32))'   # paste the output as MCP_TOKEN
+```
+
+## Before every lab
+
+```bash
+cd ~/Documents/agent-from-scratch
+git switch main && git pull                 # start from the latest code
+ollama list | grep qwen3.5:9b               # the model is installed
+uv run pytest -q                            # everything passes before you change anything
 ```
 
 Every command that calls the model loads `.env` with `uv run --env-file .env ...`.
 
-**Check that it all works:**
+---
 
-```bash
-uv run pytest -q                            # all tests pass, no model needed
-uv run ruff check . && uv run ruff format --check .
-curl -s localhost:11434/api/tags | jq '.models[].name'   # Ollama is up and has the model
-```
-
-## 2. Run each part
-
-> In every experiment: **predict first, then run.** The model is non-deterministic, so your
-> numbers will differ a little from run to run.
+## 2. Labs
 
 ### Part 0: Project hygiene
 
-No experiment: the tooling is the part.
+**Goal:** quality is enforced by tools, not memory.
+**Predict:** you commit a file with an unused import. What stops it, and where?
 
 ```bash
 uv run pytest --cov                         # tests + coverage (CI fails under 80%)
-uv run pre-commit run --all-files           # what runs before every commit
+uv run pre-commit run --all-files           # every hook, on every file
 ```
+
+Now watch a hook block a bad commit, on a throwaway branch:
+
+```bash
+git switch -c lab-hooks
+printf 'import os\n' > src/agent_from_scratch/shared/lab_demo.py
+git add src/agent_from_scratch/shared/lab_demo.py
+git commit -m "lab: this commit should be blocked"   # ruff fails the commit
+git reset -q && rm src/agent_from_scratch/shared/lab_demo.py   # clean up
+git switch main && git branch -D lab-hooks
+```
+
+**Look at:** which hook failed, and that nothing was committed.
 
 ### Part 1: The model is a stateless HTTP endpoint
 
-One raw request, the same one `llm.py` sends:
+**Goal:** a model call is one HTTP request, and nothing survives between calls.
+**Predict:** request 2 asks "What's my name?". Does the model know it from request 1?
 
 ```bash
 curl -s localhost:11434/api/chat -d '{
   "model": "qwen3.5:9b", "stream": false, "think": false,
-  "messages": [{"role": "user", "content": "Say hi in 3 words."}]
+  "messages": [{"role": "user", "content": "Hi, my name is Dana."}]
 }' | jq '{reply: .message.content, tokens_in: .prompt_eval_count, tokens_out: .eval_count}'
+
+curl -s localhost:11434/api/chat -d '{
+  "model": "qwen3.5:9b", "stream": false, "think": false,
+  "messages": [{"role": "user", "content": "What is my name?"}]
+}' | jq '{reply: .message.content}'
 ```
 
-### Part 2: Memory is the messages list
+Now send the history yourself, the way `Conversation` does:
 
 ```bash
-uv run --env-file .env agent-from-scratch                     # chat REPL with a token budget
+curl -s localhost:11434/api/chat -d '{
+  "model": "qwen3.5:9b", "stream": false, "think": false,
+  "messages": [
+    {"role": "user", "content": "Hi, my name is Dana."},
+    {"role": "assistant", "content": "Nice to meet you, Dana!"},
+    {"role": "user", "content": "What is my name?"}
+  ]
+}' | jq '{reply: .message.content, tokens_in: .prompt_eval_count}'
 ```
 
-In the REPL: `/remember <fact>`, `/facts`, `/reset` (facts stay), `/quit`.
+**Look at:** request 2 doesn't know the name; request 3 does, and costs more input tokens.
+**What we got:** exactly that. The model has no memory; the messages list is the memory.
+
+### Part 2: Memory is the list you send
+
+**Goal:** every turn resends the whole history; past the context window, Ollama silently drops
+the oldest messages.
+**Predict:** with the default context (4096), on turn 5, does the model still know your name?
 
 ```bash
-uv run --env-file .env python experiments/overflow.py         # default context: forgets your name
-uv run --env-file .env python experiments/overflow.py 16384   # a bigger num_ctx: remembers
-uv run --env-file .env python experiments/overflow.py managed # 4096 + our budget + a fact
+uv run --env-file .env python experiments/overflow.py           # default context (4096)
+uv run --env-file .env python experiments/overflow.py 16384     # a bigger context
+uv run --env-file .env python experiments/overflow.py managed   # 4096 + our budget + a fact
 ```
+
+**Look at:** `in=` (input tokens) per turn, and the final answer to "what's my name?".
+**What we got:** 4096: turn 5 had in=2933 and answered "Unknown", **with no error**. 16384:
+in=8759, correct. Managed: in=45, correct.
+
+Then chat yourself with the budgeted REPL:
+
+```bash
+uv run --env-file .env agent-from-scratch
+```
+
+Type, in order: `My name is <your name>.`, `/remember My name is <your name>`, `/facts`, about 10
+long messages, then `What is my name?`, then `/reset` and `What is my name?` again, then `/quit`.
+
+**Look at:** the "dropped N old turns" notices, and that the name survives `/reset` because it's
+a fact, not history.
 
 ### Part 3: ReAct (tools through text)
 
+**Goal:** a text protocol works, but every format variation is a parsing bug in your code.
+**Predict:** out of 10 runs, how many does the strict parser handle? The tolerant one?
+
 ```bash
-uv run --env-file .env python experiments/react_runs.py 10    # strict vs tolerant parser, 10 runs each
+uv run --env-file .env python experiments/react_runs.py 10
 ```
 
+**Look at:** `outcomes` per parser, and the list of action lines the model wrote.
+**What we got:** strict 4/10 and 5/10 on two runs; tolerant 10/10. The model wrote
+`[city=Haifa]`, `[city: Haifa]`, `[city="Haifa"]`.
+
 ### Part 4: Native tool calling and the loop
+
+**Goal:** the model returns structured `tool_calls`; your code runs them and loops.
+**Predict:** the same question as Part 3: how many of 10? And for "Tokyo time + 17% of 2,340",
+how many model calls?
 
 ```bash
 uv run --env-file .env python experiments/tool_calling_runs.py 10
 ```
 
-### Part 5: Tool design and injection
+**Look at:** the outcomes, the call shapes (all the same?), and in the Tokyo run, that both
+tools come from the **first** model reply.
+**What we got:** 10/10, one call format every time; Tokyo answered in 2 model calls.
+
+### Part 5: Tools are an interface for a model
+
+**Goal:** the name and description decide tool choice; tool output is untrusted.
+**Predict:** with the vague name `sn`/"search", how often is the notes tool chosen (of 20)? In
+the injection test, how many runs will **warn** you about the attack?
 
 ```bash
-uv run --env-file .env python experiments/tool_names.py 2     # good vs vague tool name, 2 runs per question
-uv run --env-file .env python experiments/injection.py 10     # a planted note, with and without mitigation
+uv run --env-file .env python experiments/tool_names.py 2       # 10 questions x 2 runs, per name
+uv run --env-file .env python experiments/injection.py 10       # without and with the mitigation
 ```
 
-### Part 6: Robustness
+**Look at:** "chose the notes tool" for each name; for injection, the outcome counts **and the
+`e.g.` answers**: check the grader labeled them right.
+**What we got:** good name chose the tool 19–20/20, vague 9–11/20. Injection relayed the attack
+8/10 with and without the mitigation, and **0 runs warned**.
+
+### Part 6: Making the loop survive real models
+
+**Goal:** every failure has a planned response and a `stop_reason`.
+**Predict:** each scenario's `stop_reason`: (1) the user names a fake tool, (2) the server fails
+twice then works, (3) a model that doesn't exist (how many attempts?), (4) a tool that always
+says "busy".
 
 ```bash
-uv run --env-file .env python experiments/failures.py         # 4 failure scenarios: predict each stop_reason
+uv run --env-file .env python experiments/failures.py
 ```
+
+**Look at:** `stop`, the `llm` attempt lines, and the answer in scenario 4.
+**What we got:** (1) answered: the model used the real tool. (2) answered: the retries were
+invisible to the loop. (3) llm_error after 1 attempt: a 404 is permanent. (4) answered, but with
+no weather: **"answered" doesn't mean success.**
 
 ### Part 7: Tracing
 
+**Goal:** debug a run from its trace alone, without re-running it.
+**Predict:** of 5 tasks, which is the slowest, and why? Which uses the most tokens?
+
 ```bash
-uv run --env-file .env python experiments/trace_runs.py            # 5 tasks, metadata-only traces
-uv run --env-file .env python experiments/trace_runs.py --content  # also prompts, results, answers (local only)
-uv run python experiments/show_trace.py                            # one line per run
-uv run python experiments/show_trace.py traces/<run_id>.jsonl      # one run as a timeline
+uv run --env-file .env python experiments/trace_runs.py         # 5 tasks, metadata-only traces
+uv run python experiments/show_trace.py                         # one line per run
+```
+
+Open the timeline of the latest `trip` run (it needs a note *and* a calculation):
+
+```bash
+F=$(grep -l '"task_id": "trip"' traces/*.jsonl | sort | tail -1)   # file names start with the time
+uv run python experiments/show_trace.py "$F"
+```
+
+**Look at:** in the summary, `ms` and `in` per task; in the timeline, which tools `trip`
+called.
+**What we got:** the slowest was the **first** run (17 s for 8 output tokens: a cold start,
+loading the model). `trip` used the most tokens (3 turns, history resent each turn) and **never
+called calculate**. The trace can't say if trip's answer was right: it has no content. To see
+content, add `--content` (local only):
+
+```bash
+uv run --env-file .env python experiments/trace_runs.py --content
 ```
 
 ### Part 8: Evals
 
+**Goal:** measure reliability over k runs, find the biggest failure category, fix it, re-measure.
+**Predict:** the overall pass rate, the least reliable task, and how many of the 10 tasks pass
+all 5 runs.
+
 ```bash
-uv run --env-file .env python evals/run.py                  # 10 tasks x 5 runs, the manual agent
-uv run --env-file .env python evals/run.py 5 --think        # the same, with thinking on
-uv run --env-file .env python evals/run.py 3                # a quicker run: k=3
+uv run --env-file .env python evals/run.py                      # 10 tasks x 5 runs (a few minutes)
 ```
 
-The tasks and their graders are in [evals/tasks.json](evals/tasks.json).
+**Look at:** the `pass^k` column (1.00 = passed every run), and the failed runs at the bottom,
+each with its trace path. Open one:
+
+```bash
+uv run python experiments/show_trace.py traces/evals/<dir>/<task>-<run>.jsonl
+```
+
+**What we got (current code):** 96% of runs, 9/10 tasks passing every run. `trip` sometimes
+skips `calculate`.
+
+#### Replay the fix cycle
+
+The current code already has both fixes. To feel the cycle, undo them, measure, and redo them.
+
+**1. The baseline: a too-literal search.** Make `search_notes` match the whole query as one
+string again (the original bug):
+
+```bash
+sed -i 's/score = len(wanted & _words(line))/score = 1 if query.lower() in line.lower() else 0/' \
+  src/agent_from_scratch/shared/tools.py
+git diff --stat                             # one line changed
+uv run --env-file .env python evals/run.py
+```
+
+Predict first: which tasks drop? Then open a failed `dentist` trace and read the `search_notes`
+arguments: the model asked a reasonable question, and the tool found nothing.
+**What we got:** 78%. dentist, standup and hotel failed: "dentist appointment" is not a
+substring of "Dentist on the 14th".
+
+**2. Restore the tool fix** and measure again:
+
+```bash
+git checkout -- src/agent_from_scratch/shared/tools.py
+uv run --env-file .env python evals/run.py
+```
+
+**3. Without the prompt rule** ("for ANY arithmetic, call calculate"):
+
+```bash
+uv run python - <<'EOF'
+from pathlib import Path
+p = Path("src/agent_from_scratch/manual/loop.py")
+s = p.read_text()
+p.write_text(s.replace(
+    "For ANY arithmetic, even simple, call the calculate tool: never compute \"\n"
+    "    \"in your head. Answer", "Use them for arithmetic too. Answer"))
+EOF
+git diff --stat
+uv run --env-file .env python evals/run.py
+git checkout -- src/agent_from_scratch/manual/loop.py   # restore
+```
+
+**What we got:** 78% (baseline) → 90% (tool fix, in code: those tasks went 5/5) → 96% (prompt
+rule: trip only 1/5 → 3/5, because a prompt is a request, not a guarantee).
+
+**4. Thinking on:** the same tasks, at about 2× the time:
+
+```bash
+uv run --env-file .env python evals/run.py 5 --think
+```
+
+**What we got:** still 96%, but it fixed `trip` and broke `not_in_notes`, which kept searching
+for a phone number that isn't there. The total hid both changes; the per-task rows show them.
+
+> After any variation, run `git status`: it must be clean before you commit anything.
 
 ### Step 6: The same agent in LangGraph
+
+**Goal:** with the same tools, prompt and error policy, a framework scores the same; the
+difference is in its defaults.
+**Predict:** higher, lower, or the same as your loop's 96%?
 
 ```bash
 uv run --env-file .env python evals/run.py 5 --agent=langgraph
 ```
 
-### Step 7: MCP (a tool over HTTP, with auth)
+**What we got:** 96%, the same as the manual loop, at the same tokens and speed.
 
-Two terminals. **Terminal 1**, the server (leave it running; Ctrl+C to stop):
+**Variation: LangGraph's default** (a tool that raises crashes the run):
 
 ```bash
+sed -i 's/ToolNode(tools, handle_tool_errors=True)/ToolNode(tools)/' \
+  src/agent_from_scratch/langgraph_agent/agent.py
+uv run --env-file .env python evals/run.py 5 --agent=langgraph
+git checkout -- src/agent_from_scratch/langgraph_agent/agent.py   # restore
+```
+
+**Look at:** any run with `stop_reason = error`, and which task it was.
+**What we got:** 92%, with one crashed run in `compare` (a `calculate` expression was rejected,
+and the run died instead of letting the model fix it).
+
+### Step 7: MCP
+
+**Goal:** the same tool, served by a separate process over HTTP with auth; the agent's loop
+doesn't change.
+**Predict:** compared with local, will the pass rate change? The seconds? What will the
+server's terminal show?
+
+**Terminal 1**, the server (leave it running):
+
+```bash
+cd ~/Documents/agent-from-scratch
 uv run --env-file .env python -m agent_from_scratch.mcp_tools.server
 ```
 
-**Terminal 2**, the eval with `search_notes` served over MCP:
+**Terminal 2**, check the door, then run the eval:
 
 ```bash
+cd ~/Documents/agent-from-scratch
+set -a && . ./.env && set +a                # load MCP_TOKEN into this shell for curl
+INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"lab","version":"0"}}}'
+H='Accept: application/json, text/event-stream'
+curl -s -o /dev/null -w 'no token:    %{http_code}\n' -X POST "$MCP_URL" -H "$H" -H 'Content-Type: application/json' -d "$INIT"
+WRONG=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')   # a random, wrong token
+curl -s -o /dev/null -w 'wrong token: %{http_code}\n' -X POST "$MCP_URL" -H "$H" -H 'Content-Type: application/json' -H "Authorization: Bearer $WRONG" -d "$INIT"
+curl -s -o /dev/null -w 'right token: %{http_code}\n' -X POST "$MCP_URL" -H "$H" -H 'Content-Type: application/json' -H "Authorization: Bearer $MCP_TOKEN" -d "$INIT"
 uv run --env-file .env python evals/run.py 5 --mcp
 ```
 
-### The memory map PDF and the diagrams
+**Look at:** 401, 401, 200 for the three requests; in terminal 1, one `POST /mcp` per tool
+call; in the table, the tasks that use `search_notes`.
+**What we got:** every task using `search_notes` over MCP stayed 5/5 at the same speed;
+requests grew ~15–30 tokens (the SDK's schema). Failures were only in tasks that don't use MCP.
+
+Stop the server with Ctrl+C in terminal 1.
+
+### The memory map and the diagrams
 
 Every diagram has one source, `docs/diagrams/*.excalidraw` (open it at excalidraw.com, or edit
 the JSON). After changing one, rebuild both outputs:
@@ -154,34 +370,31 @@ uv run python scripts/render_diagram.py docs/diagrams/<name>.excalidraw   # its 
 uv run python scripts/make_memory_map.py                                  # docs/part-summaries.pdf
 ```
 
+---
+
 ## 3. Investigate
 
 ### An eval run
 
-`evals/run.py` ends with every **failed run**: its reasons, and the path of its trace. Start there.
+`evals/run.py` ends with every **failed run**: its reasons, and the path of its trace. Start
+there. Each line of a trace is one JSON object, so `jq` answers most questions directly:
 
 ```bash
-uv run python experiments/show_trace.py traces/evals/<dir>/<task>-<run>.jsonl   # its timeline
-```
-
-Each line of a trace is one JSON object, so `jq` answers most questions directly
-(`D=traces/evals/<dir>`):
-
-```bash
-jq -c 'select(.type=="grade" and .passed==false) | {run_id, outcome, trajectory}' $D/*.jsonl  # every failure and why
-jq -c 'select(.type=="tool_call") | {run_id, name, args, ok}' $D/*.jsonl                      # every tool call
-jq -c 'select(.type=="tool_call" and .ok==false) | {run_id, name, error}' $D/*.jsonl          # failed tool calls
-jq -c 'select(.type=="run_end") | {run_id, stop_reason, turns, in_tokens, ms}' $D/*.jsonl     # cost and time per run
-jq -s 'map(select(.type=="run_end")) | sort_by(-.ms) | .[0] | {run_id, ms}' $D/*.jsonl        # the slowest run
+D=$(ls -d traces/evals/*/ | tail -1)        # the latest eval run's folder
+jq -c 'select(.type=="grade" and .passed==false) | {run_id, outcome, trajectory}' $D*.jsonl  # every failure and why
+jq -c 'select(.type=="tool_call") | {run_id, name, args, ok}' $D*.jsonl                      # every tool call
+jq -c 'select(.type=="tool_call" and .ok==false) | {run_id, name, error}' $D*.jsonl          # failed tool calls
+jq -c 'select(.type=="run_end") | {run_id, stop_reason, turns, in_tokens, ms}' $D*.jsonl     # cost and time per run
+jq -s 'map(select(.type=="run_end")) | sort_by(-.ms) | .[0] | {run_id, ms}' $D*.jsonl        # the slowest run
 ```
 
 What to look for, in order:
 1. **The grade's reasons:** outcome (wrong answer) or trajectory (wrong path)?
 2. **The tool calls:** the right tool? Sensible arguments? Did one fail?
-3. **The result size:** a tool that returned nothing useful (`result_chars` near 0) explains a
-   wrong answer that isn't the model's fault.
-4. **If the trace can't tell** (it's metadata only, so there's no answer text), re-run that one
-   question with content on: `experiments/trace_runs.py --content`.
+3. **The result size:** a tool that returned nothing useful explains a wrong answer that isn't
+   the model's fault.
+4. **If the trace can't tell** (metadata only, so no answer text), re-run that question with
+   content on: `experiments/trace_runs.py --content`.
 
 Then categorize the failures, fix the biggest category, and **re-run the whole eval**: a fix can
 break another task.
@@ -194,19 +407,8 @@ ollama list                                 # the installed models
 journalctl -u ollama -f                     # the server's log, live
 ```
 
-A first request that takes 10-20 s is a **cold start**: the model is loading into the GPU. Ollama
+A first request that takes 10–20 s is a **cold start**: the model is loading into the GPU. Ollama
 unloads it after about 5 minutes idle.
-
-### The MCP server
-
-- Its terminal shows every request (`POST /mcp`), and the 401s.
-- Check the auth by hand:
-
-```bash
-curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8765/mcp \
-  -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' -d '{}'
-# 401: no token. That's correct
-```
 
 ### Common errors
 
@@ -219,6 +421,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8765/mcp \
 | `McpConnectionError: cannot connect to MCP ...` | the server is down, wrong URL, or the token was refused | start the server; check `MCP_URL`, `MCP_TOKEN` |
 | `MCP_TOKEN must be at least 32 characters` | the token is too short | generate one (see Setup) |
 | `MissingFontError` (memory map) | the fonts aren't installed | `sudo apt install fonts-dejavu-core fonts-liberation` |
+| Tests fail after a lab variation | a variation is still applied | `git status`, then `git checkout -- <file>` |
 
 ### Tests
 
