@@ -1,4 +1,4 @@
-from agent_from_scratch.loop import run_agent
+from agent_from_scratch.loop import MAX_ERROR_CHARS, run_agent, run_tool
 from agent_from_scratch.tools import Tool
 
 WEATHER = {"Haifa": "19°C", "Eilat": "27°C"}
@@ -102,3 +102,63 @@ def test_max_turns_stops_without_an_answer():
     assert (result.answer, result.stop_reason, result.turns) == (None, "max_turns", 3)
     assert len(llm.requests) == 3  # it really stopped: no fourth call
     assert len(result.tool_calls) == 3
+
+
+# ---------------------------------------------------------------- Part 5: errors are results
+def broken(**_):
+    raise FileNotFoundError("notes folder /secret/path/notes is missing")
+
+
+BROKEN_TOOLS = {"get_weather": Tool(broken, WEATHER_TOOL.schema)}
+
+
+def test_a_tool_error_goes_back_to_the_model_and_the_loop_continues():
+    llm = ScriptedLLM(asks(call("get_weather", city="Haifa")), says("Sorry, no data"))
+
+    result = run_agent("Weather?", llm, BROKEN_TOOLS)
+
+    assert (result.answer, result.stop_reason) == ("Sorry, no data", "answered")
+    tool_message = llm.requests[1][0][-1]
+    assert tool_message["role"] == "tool"
+    assert tool_message["content"].startswith("error: get_weather failed with FileNotFoundError")
+
+
+def test_a_tool_error_is_recorded_not_swallowed():
+    llm = ScriptedLLM(asks(call("get_weather", city="Haifa")), says("Sorry"))
+
+    record = run_agent("Weather?", llm, BROKEN_TOOLS).tool_calls[0]
+
+    assert record.failed is True
+    assert "FileNotFoundError" in record.result
+
+
+def test_a_tool_error_never_includes_a_traceback():
+    result, failed = run_tool(BROKEN_TOOLS["get_weather"], "get_weather", {})
+
+    assert failed
+    assert "Traceback" not in result
+    assert 'File "' not in result
+
+
+def test_wrong_arguments_become_an_error_result():
+    llm = ScriptedLLM(asks(call("get_weather", town="Haifa")), says("Sorry"))
+
+    record = run_agent("Weather?", llm, TOOLS).tool_calls[0]
+
+    assert record.failed
+    assert "TypeError" in record.result
+
+
+def test_a_long_error_is_cut():
+    def loud(**_):
+        raise ValueError("x" * 5000)
+
+    result, _ = run_tool(Tool(loud, {}), "loud", {})
+
+    assert len(result) == MAX_ERROR_CHARS
+
+
+def test_a_successful_call_is_not_marked_failed():
+    llm = ScriptedLLM(asks(call("get_weather", city="Haifa")), says("19°C"))
+
+    assert run_agent("Weather?", llm, TOOLS).tool_calls[0].failed is False

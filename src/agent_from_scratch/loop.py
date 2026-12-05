@@ -3,8 +3,11 @@
 The model decides the next step: answer, or ask for tools. Our code runs the tools, appends the
 results, and asks again. That loop is the whole idea of an agent; every framework wraps it.
 
-What this version does NOT handle yet, on purpose (Parts 5 and 6): a tool that raises, invalid
-arguments, and the same call repeated. Here they crash loudly instead of failing silently.
+Part 5: a tool that raises no longer crashes the loop. The error goes back to the model as the
+tool's result, so it can retry, try another tool, or explain the problem (errors are results).
+
+Not handled yet (Part 6): invalid arguments are only caught when the function rejects them, an
+unknown tool still stops the loop, and the same call repeated isn't detected.
 """
 
 from collections.abc import Callable
@@ -20,6 +23,7 @@ SYSTEM_PROMPT = (
     "user's notes) and for arithmetic. Answer from the tool results, briefly."
 )
 MAX_TURNS = 10
+MAX_ERROR_CHARS = 200  # enough to act on; a long error wastes context
 
 
 @dataclass(frozen=True)
@@ -27,6 +31,22 @@ class ToolCallRecord:
     name: str
     arguments: dict
     result: str
+    failed: bool = False  # the tool raised, and `result` is the error the model saw
+
+
+def run_tool(tool: Tool, name: str, arguments: dict) -> tuple[str, bool]:
+    """Run one tool. Returns (text for the model, failed).
+
+    Any exception becomes a short, readable result instead of crashing the loop. It is NOT
+    swallowed: the model sees it, and the record keeps failed=True for tracing and evals.
+    Only the exception's type and message go out, never the traceback: a traceback leaks
+    file paths and code, and costs tokens without helping the model.
+    """
+    try:
+        return tool.fn(**arguments), False
+    except Exception as error:  # every failure is reported, by design
+        message = f"error: {name} failed with {type(error).__name__}: {error}"
+        return message[:MAX_ERROR_CHARS], True
 
 
 @dataclass
@@ -70,8 +90,8 @@ def run_agent(
             tool = tools.get(name)
             if tool is None:  # fail closed: never guess which tool the model meant
                 return AgentResult(None, "unknown_tool", turn, records, messages)
-            result = tool.fn(**arguments)  # OUR code runs it. The model only asked.
-            records.append(ToolCallRecord(name, arguments, result))
+            result, failed = run_tool(tool, name, arguments)  # OUR code runs it
+            records.append(ToolCallRecord(name, arguments, result, failed))
             messages.append({"role": "tool", "tool_name": name, "content": result})
 
     # Your decision (B): a cap, then stop and say why. Never a made-up answer.
