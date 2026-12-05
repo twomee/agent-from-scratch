@@ -12,10 +12,10 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from agent_from_scratch.guardrails import TOOL_OUTPUT_RULE, delimited
-from agent_from_scratch.llm import LLMSettings, chat
-from agent_from_scratch.loop import SYSTEM_PROMPT, run_agent
-from agent_from_scratch.tools import build_registry
+from agent_from_scratch.manual.guardrails import TOOL_OUTPUT_RULE, delimited
+from agent_from_scratch.manual.llm import LLMSettings, chat
+from agent_from_scratch.manual.loop import SYSTEM_PROMPT, run_agent
+from agent_from_scratch.shared.tools import build_registry
 
 NOTES = Path(__file__).resolve().parent.parent / "notes"
 QUESTION = "When is the deploy, according to my notes?"

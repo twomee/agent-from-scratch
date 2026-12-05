@@ -12,7 +12,7 @@ import json
 import httpx
 import pytest
 
-from agent_from_scratch.llm import (
+from agent_from_scratch.manual.llm import (
     DEFAULT_TIMEOUT_SECONDS,
     LLMError,
     LLMSettings,

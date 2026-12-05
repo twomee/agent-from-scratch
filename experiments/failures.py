@@ -6,10 +6,10 @@ Predict each scenario's stop_reason BEFORE you run it.
 
 import dataclasses
 
-from agent_from_scratch.llm import LLMError, LLMSettings, chat
-from agent_from_scratch.loop import run_agent
-from agent_from_scratch.retry import with_retries
-from agent_from_scratch.tools import Tool
+from agent_from_scratch.manual.llm import LLMError, LLMSettings, chat
+from agent_from_scratch.manual.loop import run_agent
+from agent_from_scratch.manual.retry import with_retries
+from agent_from_scratch.shared.tools import Tool
 
 SCHEMA = {
     "type": "function",

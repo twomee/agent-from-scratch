@@ -7,7 +7,7 @@ uv run python experiments/show_trace.py traces/<id>.jsonl  # one run as a timeli
 import sys
 from pathlib import Path
 
-from agent_from_scratch.trace import read_trace
+from agent_from_scratch.shared.trace import read_trace
 
 TRACES = Path(__file__).resolve().parent.parent / "traces"
 

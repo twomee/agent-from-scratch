@@ -9,7 +9,7 @@ choose to follow the injected text. Real protection lives in what the tools are 
 (permissions), the same lesson as the identity interceptor in agent-evals.
 """
 
-from agent_from_scratch.tools import Tool
+from agent_from_scratch.shared.tools import Tool
 
 OPEN, CLOSE = "<tool_output>", "</tool_output>"
 

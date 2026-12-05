@@ -11,9 +11,9 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from agent_from_scratch.llm import LLMSettings, chat
-from agent_from_scratch.loop import run_agent
-from agent_from_scratch.tools import Tool, build_registry
+from agent_from_scratch.manual.llm import LLMSettings, chat
+from agent_from_scratch.manual.loop import run_agent
+from agent_from_scratch.shared.tools import Tool, build_registry
 
 NOTES = Path(__file__).resolve().parent.parent / "notes"
 

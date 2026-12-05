@@ -12,10 +12,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from agent_from_scratch.evals import load_tasks, run_task, summarize
-from agent_from_scratch.llm import LLMSettings, chat
-from agent_from_scratch.tools import build_registry
-from agent_from_scratch.trace import JsonlTracer
+from agent_from_scratch.manual.llm import LLMSettings, chat
+from agent_from_scratch.manual.loop import run_agent
+from agent_from_scratch.shared.evals import load_tasks, run_task, summarize
+from agent_from_scratch.shared.tools import build_registry
+from agent_from_scratch.shared.trace import JsonlTracer
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -35,6 +36,10 @@ def main() -> None:
 
     tasks = load_tasks(ROOT / "evals" / "tasks.json")
     tools = build_registry(ROOT / "notes")
+
+    def agent(user_input, tracer):
+        return run_agent(user_input, llm, tools, tracer=tracer)
+
     trace_dir = ROOT / "traces" / "evals" / f"{datetime.now():%Y%m%d-%H%M%S}"
 
     def tracer_for(task, run):
@@ -47,7 +52,7 @@ def main() -> None:
 
     summaries, failures = [], []
     for task in tasks:
-        grades = run_task(task, llm, tools, k=k, tracer_for=tracer_for)
+        grades = run_task(task, agent, k=k, tracer_for=tracer_for)
         s = summarize(task.id, grades)
         summaries.append(s)
         failures += [g for g in grades if not g.passed]

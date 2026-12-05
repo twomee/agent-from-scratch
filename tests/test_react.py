@@ -1,6 +1,6 @@
 import pytest
 
-from agent_from_scratch.react import parse_action, parse_final_answer, run_react
+from agent_from_scratch.manual.react import parse_action, parse_final_answer, run_react
 
 WEATHER = {"Haifa": "19°C", "Eilat": "27°C"}
 

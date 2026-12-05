@@ -1,6 +1,6 @@
 import pytest
 
-from agent_from_scratch.validation import validate
+from agent_from_scratch.manual.validation import validate
 
 PARAMETERS = {
     "type": "object",

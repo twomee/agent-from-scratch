@@ -1,5 +1,5 @@
-from agent_from_scratch.guardrails import CLOSE, OPEN, TOOL_OUTPUT_RULE, delimit, delimited
-from agent_from_scratch.tools import Tool
+from agent_from_scratch.manual.guardrails import CLOSE, OPEN, TOOL_OUTPUT_RULE, delimit, delimited
+from agent_from_scratch.shared.tools import Tool
 
 
 def test_delimit_wraps_the_text():

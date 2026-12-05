@@ -2,7 +2,7 @@ from zoneinfo import ZoneInfoNotFoundError
 
 import pytest
 
-from agent_from_scratch.tools import (
+from agent_from_scratch.shared.tools import (
     MAX_MATCHES,
     build_registry,
     calculate,

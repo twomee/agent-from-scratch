@@ -6,8 +6,8 @@ Run (with OLLAMA_URL and MODEL set):  uv run python experiments/react_runs.py [r
 import sys
 from collections import Counter
 
-from agent_from_scratch.llm import LLMSettings, chat
-from agent_from_scratch.react import run_react
+from agent_from_scratch.manual.llm import LLMSettings, chat
+from agent_from_scratch.manual.react import run_react
 
 QUESTION = "Is it warmer in Haifa or Eilat right now?"
 WEATHER = {"haifa": "19°C", "eilat": "27°C"}
