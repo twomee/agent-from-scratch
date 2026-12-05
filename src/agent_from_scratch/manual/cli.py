@@ -5,8 +5,8 @@ Commands:  /remember <fact>  keep a fact for good    /facts  list them
            /reset  forget the conversation (facts stay)   /quit  exit
 """
 
-from agent_from_scratch.conversation import Conversation
-from agent_from_scratch.llm import LLMError, LLMSettings, chat
+from agent_from_scratch.manual.conversation import Conversation
+from agent_from_scratch.manual.llm import LLMError, LLMSettings, chat
 
 SYSTEM_PROMPT = "You are a helpful assistant. Answer briefly."
 

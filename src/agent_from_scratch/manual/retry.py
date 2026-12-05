@@ -7,7 +7,7 @@ before that is a separate decision, so it lives here, and tests can inject `slee
 import time
 from collections.abc import Callable
 
-from agent_from_scratch.llm import LLMError
+from agent_from_scratch.manual.llm import LLMError
 
 ATTEMPTS = 3
 BASE_DELAY_SECONDS = 1.0  # then 2s, 4s: a struggling server gets room to recover

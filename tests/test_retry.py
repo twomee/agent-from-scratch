@@ -1,7 +1,7 @@
 import pytest
 
-from agent_from_scratch.llm import LLMError
-from agent_from_scratch.retry import with_retries
+from agent_from_scratch.manual.llm import LLMError
+from agent_from_scratch.manual.retry import with_retries
 
 
 class Flaky:

@@ -1,4 +1,4 @@
-from agent_from_scratch.conversation import Conversation, estimate_tokens
+from agent_from_scratch.manual.conversation import Conversation, estimate_tokens
 
 
 class FakeModel:

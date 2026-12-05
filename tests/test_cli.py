@@ -1,7 +1,7 @@
 import pytest
 
-from agent_from_scratch import cli
-from agent_from_scratch.llm import LLMError
+from agent_from_scratch.manual import cli
+from agent_from_scratch.manual.llm import LLMError
 
 
 @pytest.fixture

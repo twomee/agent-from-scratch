@@ -7,8 +7,8 @@ Without num_ctx, Ollama's default is used (4096 on a GPU with under 24 GiB).
 
 import sys
 
-from agent_from_scratch.conversation import Conversation
-from agent_from_scratch.llm import LLMSettings, chat
+from agent_from_scratch.manual.conversation import Conversation
+from agent_from_scratch.manual.llm import LLMSettings, chat
 
 # ~2,000 tokens of filler that carries no useful information.
 FILLER = " ".join(f"Item {i} is a gray stone." for i in range(1, 300))

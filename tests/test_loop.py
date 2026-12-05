@@ -1,6 +1,6 @@
-from agent_from_scratch.llm import LLMError
-from agent_from_scratch.loop import MAX_ERROR_CHARS, MAX_RESULT_CHARS, run_agent, run_tool
-from agent_from_scratch.tools import Tool
+from agent_from_scratch.manual.llm import LLMError
+from agent_from_scratch.manual.loop import MAX_ERROR_CHARS, MAX_RESULT_CHARS, run_agent, run_tool
+from agent_from_scratch.shared.tools import Tool
 
 WEATHER = {"Haifa": "19°C", "Eilat": "27°C"}
 WEATHER_TOOL = Tool(

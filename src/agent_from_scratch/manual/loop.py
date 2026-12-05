@@ -22,12 +22,12 @@ import json
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
 
-from agent_from_scratch.llm import LLMError
-from agent_from_scratch.tools import Tool
-from agent_from_scratch.trace import NullTracer, Tracer
-from agent_from_scratch.validation import validate
+from agent_from_scratch.manual.llm import LLMError
+from agent_from_scratch.manual.validation import validate
+from agent_from_scratch.shared.result import AgentResult, ToolCallRecord
+from agent_from_scratch.shared.tools import Tool
+from agent_from_scratch.shared.trace import NullTracer, Tracer
 
 # llm(messages, tool_schemas) -> Ollama's response dict (llm.chat with settings bound, or a fake).
 LLMFn = Callable[[list[dict], list[dict]], dict]
@@ -45,27 +45,6 @@ MAX_ERROR_CHARS = 200  # enough to act on; a long error wastes context
 MAX_RESULT_CHARS = 4000  # any tool's output, whatever the tool itself caps
 MAX_UNKNOWN_TOOL_CALLS = 2  # told twice and still guessing names: telling it isn't helping
 MAX_IDENTICAL_CALLS = 2  # the 3rd identical call stops the run: it will get the same result
-
-
-@dataclass(frozen=True)
-class ToolCallRecord:
-    name: str
-    arguments: dict
-    result: str
-    failed: bool = False  # `result` is an error the model saw (unknown tool, bad args, raised)
-
-
-@dataclass
-class AgentResult:
-    answer: str | None  # None whenever the loop stopped without an answer
-    # "answered" | "max_turns" | "loop_detected" | "unknown_tool" | "llm_error"
-    stop_reason: str
-    turns: int  # how many times we called the model
-    tool_calls: list[ToolCallRecord] = field(default_factory=list)
-    messages: list[dict] = field(default_factory=list)  # the full history, for debugging
-    input_tokens: int = 0  # sum of prompt_eval_count: what all the requests cost
-    output_tokens: int = 0  # sum of eval_count
-    error: str | None = None  # what failed, for llm_error
 
 
 def run_tool(tool: Tool, name: str, arguments: dict) -> tuple[str, bool]:

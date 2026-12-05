@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from agent_from_scratch.evals import (
+from agent_from_scratch.manual.loop import run_agent
+from agent_from_scratch.shared.evals import (
     Task,
     TaskFileError,
     ToolExpectation,
@@ -15,9 +16,9 @@ from agent_from_scratch.evals import (
     run_task,
     summarize,
 )
-from agent_from_scratch.loop import AgentResult, ToolCallRecord
-from agent_from_scratch.tools import Tool, build_registry
-from agent_from_scratch.trace import JsonlTracer, read_trace
+from agent_from_scratch.shared.result import AgentResult, ToolCallRecord
+from agent_from_scratch.shared.tools import Tool, build_registry
+from agent_from_scratch.shared.trace import JsonlTracer, read_trace
 
 ROOT = Path(__file__).resolve().parent.parent
 DENTIST = Task(
@@ -170,7 +171,8 @@ TOOLS = {"search_notes": Tool(lambda query: "home.md: Dentist on the 14th at 09:
 
 
 def scripted(*answers):
-    """Each run: ask for the notes, then give the next answer in the list."""
+    """An agent (the manual loop on a scripted model): each run asks for the notes, then gives
+    the next answer in the list."""
     script = []
     for answer in answers:
         script += [ASK, {"role": "assistant", "content": answer}]
@@ -179,13 +181,13 @@ def scripted(*answers):
     def llm(messages, tools):
         return {"message": next(replies), "prompt_eval_count": 100, "eval_count": 10}
 
-    return llm
+    return lambda user_input, tracer: run_agent(user_input, llm, TOOLS, tracer=tracer)
 
 
 def test_run_task_grades_every_run():
     llm = scripted("On the 14th at 09:00.", "I don't know.", "The 14th, 9 am.")
 
-    grades = run_task(DENTIST, llm, TOOLS, k=3, clock=iter(range(100)).__next__)
+    grades = run_task(DENTIST, llm, k=3, clock=iter(range(100)).__next__)
 
     assert [g.passed for g in grades] == [True, False, True]
     assert grades[1].outcome_problems == [
@@ -197,7 +199,7 @@ def test_run_task_grades_every_run():
 
 def test_summary_reports_efficiency_for_passing_runs_only():
     llm = scripted("On the 14th at 09:00.", "I don't know.", "The 14th, 9 am.")
-    grades = run_task(DENTIST, llm, TOOLS, k=3)
+    grades = run_task(DENTIST, llm, k=3)
 
     s = summarize("dentist", grades)
 
@@ -207,7 +209,7 @@ def test_summary_reports_efficiency_for_passing_runs_only():
 
 
 def test_nothing_passed_means_no_efficiency_numbers():
-    s = summarize("t", run_task(DENTIST, scripted("no", "no"), TOOLS, k=2))
+    s = summarize("t", run_task(DENTIST, scripted("no", "no"), k=2))
 
     assert (s.passes, s.avg_turns, s.avg_tokens, s.avg_seconds) == (0, None, None, None)
 
@@ -216,7 +218,6 @@ def test_the_verdict_goes_into_the_trace_but_the_answer_does_not(tmp_path):
     grades = run_task(
         DENTIST,
         scripted("On the 14th at 09:00."),
-        TOOLS,
         k=1,
         tracer_for=lambda task, run: JsonlTracer(tmp_path, run_id=f"{task.id}-{run}"),
     )

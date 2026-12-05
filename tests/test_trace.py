@@ -2,10 +2,10 @@ import json
 
 import pytest
 
-from agent_from_scratch.llm import LLMError
-from agent_from_scratch.loop import run_agent
-from agent_from_scratch.tools import Tool
-from agent_from_scratch.trace import JsonlTracer, NullTracer, new_run_id, read_trace
+from agent_from_scratch.manual.llm import LLMError
+from agent_from_scratch.manual.loop import run_agent
+from agent_from_scratch.shared.tools import Tool
+from agent_from_scratch.shared.trace import JsonlTracer, NullTracer, new_run_id, read_trace
 
 SCHEMA = {
     "type": "function",

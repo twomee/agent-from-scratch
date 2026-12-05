@@ -21,9 +21,8 @@ from dataclasses import dataclass, field
 from math import comb
 from pathlib import Path
 
-from agent_from_scratch.loop import AgentResult, LLMFn, run_agent
-from agent_from_scratch.tools import Tool
-from agent_from_scratch.trace import NullTracer, Tracer
+from agent_from_scratch.shared.result import AgentResult
+from agent_from_scratch.shared.trace import NullTracer, Tracer
 
 
 class TaskFileError(ValueError):
@@ -194,12 +193,14 @@ def summarize(task_id: str, grades: list[RunGrade]) -> TaskSummary:
 
 # ---------------------------------------------------------------- the runner
 TracerFactory = Callable[[Task, int], Tracer]  # (task, run number) -> a tracer for that run
+# Any agent: (user input, tracer) -> AgentResult. The manual loop and the LangGraph graph both fit,
+# so one runner and one set of graders measure both.
+Agent = Callable[[str, Tracer], AgentResult]
 
 
 def run_task(
     task: Task,
-    llm: LLMFn,
-    tools: dict[str, Tool],
+    agent: Agent,
     *,
     k: int,
     tracer_for: TracerFactory | None = None,
@@ -211,7 +212,7 @@ def run_task(
         tracer = tracer_for(task, run) if tracer_for else NullTracer()
         tracer.event("task", task_id=task.id, run=run)
         started = clock()
-        result = run_agent(task.input, llm, tools, tracer=tracer)
+        result = agent(task.input, tracer)
         seconds = clock() - started
         grade = RunGrade(
             task_id=task.id,

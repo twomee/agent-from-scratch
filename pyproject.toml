@@ -6,10 +6,12 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.29.0",
+    "langchain-ollama>=1.2.0",
+    "langgraph>=1.2.25",
 ]
 
 [project.scripts]
-agent-from-scratch = "agent_from_scratch.cli:main"
+agent-from-scratch = "agent_from_scratch.manual.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

@@ -10,10 +10,10 @@ Traces go to traces/ (gitignored). Then read them with experiments/show_trace.py
 import sys
 from pathlib import Path
 
-from agent_from_scratch.llm import LLMSettings, chat
-from agent_from_scratch.loop import run_agent
-from agent_from_scratch.tools import build_registry
-from agent_from_scratch.trace import JsonlTracer
+from agent_from_scratch.manual.llm import LLMSettings, chat
+from agent_from_scratch.manual.loop import run_agent
+from agent_from_scratch.shared.tools import build_registry
+from agent_from_scratch.shared.trace import JsonlTracer
 
 ROOT = Path(__file__).resolve().parent.parent
 # A task id is not personal data, so it can go in a metadata trace. The question can't.
