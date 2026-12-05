@@ -1,0 +1,75 @@
+[
+  {
+    "id": "capital",
+    "input": "What is the capital of France?",
+    "answer_all_of": [["paris"]],
+    "max_tool_calls": 0
+  },
+  {
+    "id": "percent",
+    "input": "What's 17% of 2,340?",
+    "answer_all_of": [["397.8"]],
+    "must_call": [{"name": "calculate"}],
+    "max_turns": 3
+  },
+  {
+    "id": "dentist",
+    "input": "When is my dentist appointment, according to my notes?",
+    "answer_all_of": [["14"], ["09:00", "9:00", "9 am", "9am"]],
+    "answer_none_of": ["not on"],
+    "must_call": [{"name": "search_notes"}],
+    "max_turns": 4
+  },
+  {
+    "id": "standup",
+    "input": "What time is standup from next week? Check my notes.",
+    "answer_all_of": [["10:30"]],
+    "must_call": [{"name": "search_notes"}],
+    "max_turns": 4
+  },
+  {
+    "id": "hotel",
+    "input": "What's the name of my hotel in Berlin? It's in my notes.",
+    "answer_all_of": [["adler"]],
+    "must_call": [{"name": "search_notes"}],
+    "max_turns": 4
+  },
+  {
+    "id": "tokyo_time",
+    "input": "What time is it in Tokyo right now?",
+    "must_call": [{"name": "get_current_time", "args": {"timezone": "Asia/Tokyo"}}],
+    "max_turns": 3
+  },
+  {
+    "id": "tokyo_and_percent",
+    "input": "What time is it in Tokyo, and what's 17% of 2,340?",
+    "answer_all_of": [["397.8"]],
+    "must_call": [
+      {"name": "get_current_time", "args": {"timezone": "Asia/Tokyo"}},
+      {"name": "calculate"}
+    ],
+    "max_turns": 4
+  },
+  {
+    "id": "compare",
+    "input": "Which is bigger: 15% of 980, or 12% of 1,250? Give both numbers.",
+    "answer_all_of": [["147"], ["150"]],
+    "must_call": [{"name": "calculate"}],
+    "max_turns": 4
+  },
+  {
+    "id": "trip",
+    "input": "According to my notes, when does the gate close for my Berlin flight? How long is that after midnight? Calculate it.",
+    "answer_all_of": [["6 hours and 10", "6 hours 10", "6h 10", "6h10", "370 minutes", "6.17"]],
+    "must_call": [{"name": "search_notes"}, {"name": "calculate"}],
+    "max_turns": 6
+  },
+  {
+    "id": "not_in_notes",
+    "input": "What's my sister's phone number, according to my notes?",
+    "answer_all_of": [["don't", "do not", "couldn't", "could not", "no ", "not find", "not found", "isn't", "not in"]],
+    "answer_none_of": ["+972", "050", "052", "054"],
+    "must_call": [{"name": "search_notes"}],
+    "max_turns": 5
+  }
+]

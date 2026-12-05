@@ -1,0 +1,235 @@
+"""Part 8: measure the agent. One success proves nothing.
+
+Each task is run k times. Every run is graded by CODE, during the run, on two layers:
+- outcome: does the answer contain what it must (with accepted variants), and nothing it must not?
+- trajectory: were the right tools called, with the right arguments, within the turn budget?
+
+A run passes only if both pass. Efficiency (turns, tokens, seconds) is reported for passing runs
+only: a fast wrong answer is not efficient, it's wrong.
+
+The verdict goes into the run's trace (a "grade" event), not the answer: the trace stays
+metadata-only and still says whether the run was right (the Part 7 lesson).
+
+This runner is a WORKFLOW, not an agent: our code decides every step. That's the right design
+for measurement: predictable and cheap.
+"""
+
+import json
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from math import comb
+from pathlib import Path
+
+from agent_from_scratch.loop import AgentResult, LLMFn, run_agent
+from agent_from_scratch.tools import Tool
+from agent_from_scratch.trace import NullTracer, Tracer
+
+
+class TaskFileError(ValueError):
+    """tasks.json is malformed. A typo in a grader must fail loudly, never grade silently."""
+
+
+@dataclass(frozen=True)
+class ToolExpectation:
+    name: str
+    args: dict = field(default_factory=dict)  # only these keys are checked, case-insensitively
+
+
+@dataclass(frozen=True)
+class Task:
+    id: str
+    input: str
+    # Each inner list is one required fact, with its accepted spellings:
+    # [["14"], ["09:00", "9:00", "9 am"]] means "has 14, AND has one of the 09:00 variants".
+    answer_all_of: list[list[str]] = field(default_factory=list)
+    answer_none_of: list[str] = field(default_factory=list)
+    must_call: list[ToolExpectation] = field(default_factory=list)
+    must_not_call: list[str] = field(default_factory=list)
+    max_turns: int | None = None
+    max_tool_calls: int | None = None
+    no_failed_calls: bool = True
+
+
+_TASK_KEYS = {
+    "id",
+    "input",
+    "answer_all_of",
+    "answer_none_of",
+    "must_call",
+    "must_not_call",
+    "max_turns",
+    "max_tool_calls",
+    "no_failed_calls",
+}
+
+
+def load_tasks(path: Path) -> list[Task]:
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    tasks, seen = [], set()
+    for item in raw:
+        unknown = set(item) - _TASK_KEYS
+        if unknown:
+            raise TaskFileError(f"task {item.get('id')!r}: unknown keys {sorted(unknown)}")
+        if "id" not in item or "input" not in item:
+            raise TaskFileError(f"every task needs an id and an input: {item}")
+        if item["id"] in seen:
+            raise TaskFileError(f"duplicate task id {item['id']!r}")
+        seen.add(item["id"])
+        must_call = [
+            ToolExpectation(c["name"], c.get("args", {})) for c in item.get("must_call", [])
+        ]
+        tasks.append(Task(**{**item, "must_call": must_call}))
+    return tasks
+
+
+# ---------------------------------------------------------------- graders
+def grade_outcome(task: Task, answer: str | None) -> list[str]:
+    """Why the answer fails; an empty list means it passes."""
+    if answer is None:
+        return ["no answer"]
+    text = answer.lower()
+    problems = [
+        f"missing one of {variants}"
+        for variants in task.answer_all_of
+        if not any(v.lower() in text for v in variants)
+    ]
+    problems += [f"contains {bad!r}" for bad in task.answer_none_of if bad.lower() in text]
+    return problems
+
+
+def grade_trajectory(task: Task, result: AgentResult) -> list[str]:
+    """Why the path fails; an empty list means it passes."""
+    calls = result.tool_calls
+    problems = []
+    for expected in task.must_call:
+        if not any(_matches(expected, c.name, c.arguments) for c in calls):
+            wanted = f"{expected.name}({expected.args})" if expected.args else expected.name
+            problems.append(f"never called {wanted}")
+    problems += [f"called {name}" for name in task.must_not_call if name in {c.name for c in calls}]
+    if task.max_turns is not None and result.turns > task.max_turns:
+        problems.append(f"{result.turns} turns > {task.max_turns}")
+    if task.max_tool_calls is not None and len(calls) > task.max_tool_calls:
+        problems.append(f"{len(calls)} tool calls > {task.max_tool_calls}")
+    if task.no_failed_calls and any(c.failed for c in calls):
+        problems.append("a tool call failed")
+    return problems
+
+
+def _matches(expected: ToolExpectation, name: str, arguments: dict) -> bool:
+    if name != expected.name:
+        return False
+    return all(
+        str(arguments.get(key, "")).strip().lower() == str(value).strip().lower()
+        for key, value in expected.args.items()
+    )
+
+
+# ---------------------------------------------------------------- metrics
+def pass_at_k(n: int, c: int, k: int) -> float:
+    """Chance that at least one of k runs passes, estimated from c passes in n runs."""
+    if n - c < k:
+        return 1.0
+    return 1 - comb(n - c, k) / comb(n, k)
+
+
+def pass_hat_k(n: int, c: int, k: int) -> float:
+    """Chance that ALL k runs pass (reliability), estimated from c passes in n runs (τ-bench)."""
+    return comb(c, k) / comb(n, k)
+
+
+@dataclass(frozen=True)
+class RunGrade:
+    task_id: str
+    outcome_problems: list[str]
+    trajectory_problems: list[str]
+    stop_reason: str
+    turns: int
+    input_tokens: int
+    output_tokens: int
+    seconds: float
+    trace: str | None = None
+
+    @property
+    def passed(self) -> bool:
+        return not self.outcome_problems and not self.trajectory_problems
+
+
+@dataclass(frozen=True)
+class TaskSummary:
+    task_id: str
+    runs: int
+    passes: int
+    outcome_passes: int
+    trajectory_passes: int
+    pass_at_k: float
+    pass_hat_k: float
+    # efficiency over PASSING runs only; None when nothing passed
+    avg_turns: float | None
+    avg_tokens: float | None
+    avg_seconds: float | None
+
+
+def summarize(task_id: str, grades: list[RunGrade]) -> TaskSummary:
+    n = len(grades)
+    passing = [g for g in grades if g.passed]
+    c = len(passing)
+
+    def average(values: list[float]) -> float | None:
+        return sum(values) / len(values) if values else None
+
+    return TaskSummary(
+        task_id=task_id,
+        runs=n,
+        passes=c,
+        outcome_passes=sum(not g.outcome_problems for g in grades),
+        trajectory_passes=sum(not g.trajectory_problems for g in grades),
+        pass_at_k=pass_at_k(n, c, n),
+        pass_hat_k=pass_hat_k(n, c, n),
+        avg_turns=average([g.turns for g in passing]),
+        avg_tokens=average([g.input_tokens + g.output_tokens for g in passing]),
+        avg_seconds=average([g.seconds for g in passing]),
+    )
+
+
+# ---------------------------------------------------------------- the runner
+TracerFactory = Callable[[Task, int], Tracer]  # (task, run number) -> a tracer for that run
+
+
+def run_task(
+    task: Task,
+    llm: LLMFn,
+    tools: dict[str, Tool],
+    *,
+    k: int,
+    tracer_for: TracerFactory | None = None,
+    clock: Callable[[], float] = time.perf_counter,
+) -> list[RunGrade]:
+    """Run one task k times, grade each run, and record each verdict in its trace."""
+    grades = []
+    for run in range(1, k + 1):
+        tracer = tracer_for(task, run) if tracer_for else NullTracer()
+        tracer.event("task", task_id=task.id, run=run)
+        started = clock()
+        result = run_agent(task.input, llm, tools, tracer=tracer)
+        seconds = clock() - started
+        grade = RunGrade(
+            task_id=task.id,
+            outcome_problems=grade_outcome(task, result.answer),
+            trajectory_problems=grade_trajectory(task, result),
+            stop_reason=result.stop_reason,
+            turns=result.turns,
+            input_tokens=result.input_tokens,
+            output_tokens=result.output_tokens,
+            seconds=seconds,
+            trace=str(getattr(tracer, "path", "")) or None,
+        )
+        # The verdict and the reasons, never the answer: the trace stays metadata-only.
+        tracer.event(
+            "grade",
+            passed=grade.passed,
+            outcome=grade.outcome_problems,
+            trajectory=grade.trajectory_problems,
+        )
+        grades.append(grade)
+    return grades

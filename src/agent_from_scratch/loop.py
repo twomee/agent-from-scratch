@@ -34,8 +34,12 @@ LLMFn = Callable[[list[dict], list[dict]], dict]
 
 SYSTEM_PROMPT = (
     "You are a helpful assistant. Use the tools for facts you can't know (the time, the "
-    "user's notes) and for arithmetic. Answer from the tool results, briefly."
+    "user's notes). For ANY arithmetic, even simple, call the calculate tool: never compute "
+    "in your head. Answer from the tool results, briefly."
 )
+# Part 8: "and for arithmetic" was not enough. The model skipped calculate on easy math
+# (trip: 6h10m; percent) and was right by luck. Answers that must be exact (refunds) need the
+# tool every time, so the eval requires it and the prompt says it explicitly.
 MAX_TURNS = 10
 MAX_ERROR_CHARS = 200  # enough to act on; a long error wastes context
 MAX_RESULT_CHARS = 4000  # any tool's output, whatever the tool itself caps

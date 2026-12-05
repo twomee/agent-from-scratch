@@ -77,20 +77,42 @@ MAX_MATCHES = 20
 MAX_RESULT_CHARS = 2000  # a tool result goes into the context; cap it (Part 2)
 
 
+# Words that appear in almost every question and would match almost every line.
+STOP_WORDS = {
+    "the", "and", "for", "are", "was", "what", "when", "where", "who", "how", "with", "from",
+    "about", "your", "you", "notes", "note", "according",
+}  # fmt: skip
+
+
+def _words(text: str) -> set[str]:
+    words = {w.strip(".,:;!?'\"()").lower() for w in text.split()}
+    return {w for w in words if len(w) >= 3 and w not in STOP_WORDS}
+
+
 def search_notes(query: str, notes_dir: Path) -> str:
-    """Case-insensitive search in the notes folder. The model chooses only the query, never a
-    path, so it can't read files outside the folder."""
-    query = query.strip()
-    if not query:
+    """Lines that contain ANY of the query's words, best match first, case-insensitive.
+
+    Part 8 fix: it used to look for the whole query as one string, so a reasonable query like
+    "dentist appointment" found nothing ("- Dentist on the 14th"), and the model answered
+    "not in your notes". The model wasn't wrong; the tool was too literal.
+
+    The model chooses only the query, never a path, so it can't read files outside the folder.
+    """
+    if not query.strip():
         raise ValueError("query is empty")
-    matches = []
+    wanted = _words(query)
+    if not wanted:
+        raise ValueError(f"query {query!r} has no searchable words; use a specific word")
+    scored = []  # (how many query words the line has, order found, text)
     for path in sorted(notes_dir.glob("*.md")):
         for line in path.read_text(encoding="utf-8").splitlines():
-            if query.lower() in line.lower():
-                matches.append(f"{path.name}: {line.strip()}")
-    if not matches:
+            score = len(wanted & _words(line))
+            if score:
+                scored.append((-score, len(scored), f"{path.name}: {line.strip()}"))
+    if not scored:
         return f"no notes match {query!r}"
-    return "\n".join(matches[:MAX_MATCHES])[:MAX_RESULT_CHARS]
+    best = [text for _, _, text in sorted(scored)[:MAX_MATCHES]]
+    return "\n".join(best)[:MAX_RESULT_CHARS]
 
 
 # ---------------------------------------------------------------- the registry
@@ -120,7 +142,8 @@ def build_registry(notes_dir: Path) -> dict[str, Tool]:
             lambda query: search_notes(query, notes_dir),
             _schema(
                 "search_notes",
-                "Search the user's personal notes. Returns matching lines as 'file: line'.",
+                "Search the user's personal notes. Returns the lines that contain any of the "
+                "query's words, best match first, as 'file: line'.",
                 {"query": {"type": "string", "description": "a word or phrase to look for"}},
                 ["query"],
             ),

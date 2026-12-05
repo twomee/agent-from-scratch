@@ -98,6 +98,43 @@ def test_search_notes_refuses_an_empty_query(notes):
         search_notes("  ", notes)
 
 
+def test_search_notes_matches_any_word_of_a_natural_query(notes):
+    """The Part 8 bug: the whole query was one string, so this found nothing."""
+    assert search_notes("dentist appointment", _dentist(notes)) == (
+        "home.md: Dentist on the 14th at 09:00"
+    )
+
+
+def test_search_notes_ranks_lines_with_more_query_words_first(tmp_path):
+    (tmp_path / "travel.md").write_text(
+        "Flight to Berlin on March 3\nHotel in Berlin: Hotel Adler\n", encoding="utf-8"
+    )
+
+    lines = search_notes("hotel Berlin", tmp_path).splitlines()
+
+    assert lines == [
+        "travel.md: Hotel in Berlin: Hotel Adler",
+        "travel.md: Flight to Berlin on March 3",
+    ]
+
+
+def test_search_notes_ignores_common_words(notes):
+    # "what", "the", "notes" would match lines by accident
+    assert search_notes("what is in the notes about vacation", notes) == (
+        "no notes match 'what is in the notes about vacation'"
+    )
+
+
+def test_search_notes_refuses_a_query_of_only_common_words(notes):
+    with pytest.raises(ValueError, match="no searchable words"):
+        search_notes("what is the", notes)
+
+
+def _dentist(folder):
+    (folder / "home.md").write_text("Buy milk\nDentist on the 14th at 09:00\n", encoding="utf-8")
+    return folder
+
+
 # ---------------------------------------------------------------- the registry
 def test_registry_names_match_their_schemas(notes):
     registry = build_registry(notes)

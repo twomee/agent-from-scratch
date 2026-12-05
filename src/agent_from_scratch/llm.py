@@ -77,6 +77,7 @@ def chat(
     *,
     settings: LLMSettings,
     client: httpx.Client | None = None,
+    think: bool = False,
     **options,
 ) -> dict:
     """POST /api/chat, return the parsed response. Raise a clear error on HTTP failure.
@@ -107,7 +108,8 @@ def chat(
     Question to answer in a comment: why is "stream": false the right choice for now, and
     what would you lose by never streaming in a real chat UI?
     """
-    body: dict = {"model": settings.model, "messages": messages, "stream": False, "think": False}
+    # think (Part 8): off by default; the eval compares both, to see if thinking earns its tokens.
+    body: dict = {"model": settings.model, "messages": messages, "stream": False, "think": think}
     if tools:
         body["tools"] = tools
     if options:
