@@ -8,6 +8,7 @@ dependencies = [
     "httpx>=0.29.0",
     "langchain-ollama>=1.2.0",
     "langgraph>=1.2.25",
+    "mcp>=2.3.0",
 ]
 
 [project.scripts]
