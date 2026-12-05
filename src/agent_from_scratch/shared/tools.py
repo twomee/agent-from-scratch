@@ -84,6 +84,12 @@ STOP_WORDS = {
 }  # fmt: skip
 
 
+class InvalidQueryError(ValueError):
+    """The query itself is unusable (empty, only common words). An EXPECTED error: its message
+    is safe to show the model. Other errors, even other ValueErrors (a UnicodeDecodeError from
+    a broken file is one), are bugs, and the MCP server must not send their details out."""
+
+
 def _words(text: str) -> set[str]:
     words = {w.strip(".,:;!?'\"()").lower() for w in text.split()}
     return {w for w in words if len(w) >= 3 and w not in STOP_WORDS}
@@ -99,10 +105,10 @@ def search_notes(query: str, notes_dir: Path) -> str:
     The model chooses only the query, never a path, so it can't read files outside the folder.
     """
     if not query.strip():
-        raise ValueError("query is empty")
+        raise InvalidQueryError("query is empty")
     wanted = _words(query)
     if not wanted:
-        raise ValueError(f"query {query!r} has no searchable words; use a specific word")
+        raise InvalidQueryError(f"query {query!r} has no searchable words; use a specific word")
     scored = []  # (how many query words the line has, order found, text)
     for path in sorted(notes_dir.glob("*.md")):
         for line in path.read_text(encoding="utf-8").splitlines():

@@ -4,18 +4,22 @@ Run (with OLLAMA_URL and MODEL set):
     uv run python evals/run.py                     # the manual agent, k=5, thinking off
     uv run python evals/run.py 5 --think           # same tasks, thinking on
     uv run python evals/run.py 5 --agent=langgraph # the same tasks on the LangGraph agent
+    uv run python evals/run.py 5 --mcp             # search_notes over MCP (start the server first)
 
 Traces (metadata + the grade) go to traces/evals/<timestamp>/. Read failed ones with
 experiments/show_trace.py <path>.
 """
 
+import os
 import sys
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 
 from agent_from_scratch.langgraph_agent.agent import make_agent as make_langgraph_agent
 from agent_from_scratch.manual.llm import LLMSettings, chat
 from agent_from_scratch.manual.loop import run_agent
+from agent_from_scratch.mcp_tools.client import McpToolbox
 from agent_from_scratch.shared.evals import load_tasks, run_task, summarize
 from agent_from_scratch.shared.tools import build_registry
 from agent_from_scratch.shared.trace import JsonlTracer
@@ -28,6 +32,11 @@ def fmt(value: float | None, digits: int = 1) -> str:
 
 
 def main() -> None:
+    with ExitStack() as stack:  # closes the MCP connection, if any, however the run ends
+        _main(stack)
+
+
+def _main(stack: ExitStack) -> None:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     k = int(args[0]) if args else 5
     think = "--think" in sys.argv
@@ -38,12 +47,23 @@ def main() -> None:
 
     tasks = load_tasks(ROOT / "evals" / "tasks.json")
     tools = build_registry(ROOT / "notes")
+    use_mcp = "--mcp" in sys.argv
+    if use_mcp:
+        url, token = os.environ.get("MCP_URL", ""), os.environ.get("MCP_TOKEN", "")
+        if not url or not token:
+            sys.exit("--mcp needs MCP_URL and MCP_TOKEN (see .env.example)")
+        # Same name, same description: only WHERE search_notes runs changes.
+        tools.update(stack.enter_context(McpToolbox(url, token)).tools())
 
     def manual_agent(user_input, tracer):
         return run_agent(user_input, llm, tools, tracer=tracer)
 
     which = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--agent=")), "manual")
     if which == "langgraph":
+        if use_mcp:
+            sys.exit(
+                "--mcp works with the manual agent (LangGraph would use langchain-mcp-adapters)"
+            )
         agent = make_langgraph_agent(
             settings.base_url,
             settings.model,
@@ -56,12 +76,20 @@ def main() -> None:
     else:
         sys.exit(f"unknown --agent={which!r}: use manual or langgraph")
 
-    trace_dir = ROOT / "traces" / "evals" / f"{datetime.now():%Y%m%d-%H%M%S}-{which}"
+    trace_dir = (
+        ROOT
+        / "traces"
+        / "evals"
+        / f"{datetime.now():%Y%m%d-%H%M%S}-{which}{'-mcp' if use_mcp else ''}"
+    )
 
     def tracer_for(task, run):
         return JsonlTracer(trace_dir, run_id=f"{task.id}-{run}")
 
-    print(f"agent={which} model={settings.model} think={think} k={k} tasks={len(tasks)}")
+    print(
+        f"agent={which} model={settings.model} think={think} k={k} tasks={len(tasks)} "
+        f"search_notes={'MCP ' + os.environ['MCP_URL'] if use_mcp else 'local'}"
+    )
     print(f"traces: {trace_dir.relative_to(ROOT)}\n")
     header = f"{'task':18} {'pass':>5} {'outcome':>7} {'traj':>5} {'pass^k':>6} {'pass@k':>6}"
     print(header + f" {'turns':>5} {'tokens':>7} {'sec':>5}")
