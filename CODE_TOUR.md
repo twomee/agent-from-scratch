@@ -1,0 +1,403 @@
+# Code tour
+
+The principle of each part, shown in the real code. Each section links to the exact lines, then
+shows an excerpt (`...` marks skipped lines). A test (`tests/test_docs_links.py`) checks that
+every excerpt still matches its file, so this tour can't silently go stale.
+
+Read it with [GUIDE.md](GUIDE.md) (the why) and [RUNBOOK.md](RUNBOOK.md) (how to run it).
+
+---
+
+## Part 0: Project hygiene
+
+**Principle:** fail fast on missing identities; default only the knobs.
+
+[`src/agent_from_scratch/manual/llm.py#L36-L58`](src/agent_from_scratch/manual/llm.py#L36-L58)
+
+```python
+    def from_env(cls) -> "LLMSettings":
+        """Read OLLAMA_URL, MODEL and LLM_TIMEOUT_SECONDS from the environment."""
+        return cls(
+            base_url=_require("OLLAMA_URL").rstrip("/"),
+            model=_require("MODEL"),
+            timeout_seconds=_timeout(),
+        )
+...
+# Defaults for knobs, never for identities: there is no correct default for which server or
+# which model to talk to (a wrong guess fails silently), but 120 s suits almost every setup.
+DEFAULT_TIMEOUT_SECONDS = 120.0
+...
+def _require(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise MissingSettingError(f"{name} environment variable is not set")
+    return value
+```
+
+**Why it matters:** a missing `MODEL` stops the program at startup with its name in the error.
+A default model would run, against the wrong model, with no error at all.
+**Break it:** give `MODEL` a default, then misspell it in `.env`. Nothing tells you.
+
+---
+
+## Part 1: The model is a stateless HTTP endpoint
+
+**Principle:** one POST, the whole message list in, one message out; every failure becomes one
+typed error.
+
+[`src/agent_from_scratch/manual/llm.py#L112-L146`](src/agent_from_scratch/manual/llm.py#L112-L146)
+
+```python
+    body: dict = {"model": settings.model, "messages": messages, "stream": False, "think": think}
+...
+    url = f"{settings.base_url}/api/chat"
+...
+    try:
+        response = http.post(url, json=body, timeout=settings.timeout_seconds)
+    except httpx.TimeoutException as error:
+        raise LLMError(
+            f"no answer from {url} within {settings.timeout_seconds}s", retryable=True
+        ) from error
+    except httpx.TransportError as error:  # connection refused, DNS, reset...
+        raise LLMError(
+            f"cannot reach {url} (is Ollama running?): {error}", retryable=True
+        ) from error
+...
+    if response.is_error:
+...
+        raise LLMError(
+            f"{url} returned {status}: {_error_text(response)}",
+...
+    if not isinstance(data, dict) or not isinstance(data.get("message"), dict):
+        raise LLMError(f"{url} returned JSON without a 'message' object")
+```
+
+**Why it matters:** `messages` is the *whole* conversation: nothing is remembered on the server.
+And the callers handle exactly one error type, whose message never contains the prompt (it can
+hold personal data).
+**Break it:** send only the latest message. The model forgets everything before it.
+
+---
+
+## Part 2: Memory is the list you send
+
+**Principle:** your code owns the budget: drop the oldest whole turns, keep facts, never start
+with an orphaned reply.
+
+[`src/agent_from_scratch/manual/conversation.py#L90-L110`](src/agent_from_scratch/manual/conversation.py#L90-L110)
+
+```python
+    def _request(self) -> tuple[list[dict], int]:
+        """What we send: system prompt + facts (always), then as many recent turns as fit."""
+        fixed = self._fixed_messages()
+...
+        room = self._budget - estimate_tokens(fixed)
+        kept: list[dict] = []
+...
+        for message in reversed(self.history):
+            cost = estimate_tokens([message])
+            if kept and cost > room:
+                break
+            kept.insert(0, message)
+            room -= cost
+...
+        while len(kept) > 1 and kept[0]["role"] != "user":
+            kept.pop(0)
+        return fixed + kept, len(self.history) - len(kept)
+```
+
+**Why it matters:** `fixed` (system prompt + facts) is reserved first, so facts are never
+dropped. Walking back from the newest keeps the most recent turns. Left to Ollama, the oldest
+tokens are cut silently: in our run, the user's name, with no error.
+**Break it:** remove the `while` loop. The window can start with an answer whose question is gone.
+
+---
+
+## Part 3: ReAct (tools through text)
+
+**Principle:** stop the model before it writes the tool's result; your code parses the text and
+writes the observation.
+
+[`src/agent_from_scratch/manual/react.py#L33`](src/agent_from_scratch/manual/react.py#L33) and
+[`#L84-L103`](src/agent_from_scratch/manual/react.py#L84-L103)
+
+```python
+STOP = ["Observation:"]  # the model must not write the tool's result itself
+```
+
+```python
+        text = chat(messages, stop=STOP)["message"].get("content", "")
+...
+        parsed = parse_action(text, tolerant)
+        if parsed is None:
+            return ReactResult(None, "unparsable", step, actions)
+...
+        # OUR code runs the tool. The model only asked for it, in text.
+        observation = tools[name](argument)
+        messages.append({"role": "user", "content": f"Observation: {observation}"})
+```
+
+**Why it matters:** the model only predicts text. Without `stop`, it writes its own
+"Observation: 24°C" and a final answer: a made-up result that looks like success.
+**Break it:** remove `stop=STOP`. Runs "succeed" without ever running the tool.
+
+---
+
+## Part 4: Native tool calling and the loop
+
+**Principle:** the model asks; your code appends the request, runs every call, appends each
+result, and calls the model again.
+
+[`src/agent_from_scratch/manual/loop.py#L138-L174`](src/agent_from_scratch/manual/loop.py#L138-L174)
+
+```python
+        # The model's own request goes into the history BEFORE the results: the model is
+        # stateless, and a result with no call in front of it answers a question nobody asked.
+        messages.append(message)
+
+        calls = message.get("tool_calls") or []
+        if not calls:  # the model chose to answer
+            result.answer = message.get("content", "")
+            return _stop(result, "answered")
+
+        # One response may hold several calls (parallel tool calls). Run every one of them.
+        for call in calls:
+...
+                text, failed = run_tool(tool, name, arguments)  # OUR code runs it
+...
+            messages.append({"role": "tool", "tool_name": name, "content": text})
+```
+
+**Why it matters:** this is the whole agent. The `if not calls` line is where the *model*
+decides to stop (that's what makes it an agent, not a workflow), and the `for` loop handles
+parallel calls.
+**Break it:** append the results before `messages.append(message)`. The model sees answers to a
+question it never asked.
+
+---
+
+## Part 5: Tools are an interface for a model
+
+**Principle:** a tool error becomes a short result the model can act on; tool output is
+untrusted text.
+
+[`src/agent_from_scratch/manual/loop.py#L50-L65`](src/agent_from_scratch/manual/loop.py#L50-L65)
+
+```python
+def run_tool(tool: Tool, name: str, arguments: dict) -> tuple[str, bool]:
+...
+    try:
+        result = tool.fn(**arguments)
+    except Exception as error:  # every failure is reported, by design
+        message = f"error: {name} failed with {type(error).__name__}: {error}"
+        return message[:MAX_ERROR_CHARS], True
+    if len(result) > MAX_RESULT_CHARS:
+        result = result[:MAX_RESULT_CHARS] + "\n[output cut: too long]"
+    return result, False
+```
+
+[`src/agent_from_scratch/manual/guardrails.py#L23-L30`](src/agent_from_scratch/manual/guardrails.py#L23-L30)
+
+```python
+def delimit(text: str) -> str:
+...
+    cleaned = text.replace(OPEN, "").replace(CLOSE, "")
+    return f"{OPEN}\n{cleaned}\n{CLOSE}"
+```
+
+**Why it matters:** the error is *returned*, not raised, so the loop survives and the model can
+retry. `failed=True` keeps it visible to traces and evals, so it isn't swallowed. `delimit`
+strips the attacker's own tags **before** wrapping, but it only lowers the odds: real protection
+is what the tools are able to do.
+**Break it:** let the exception propagate. One bad expression ends the whole run (Step 6 measured
+exactly this: 92%).
+
+---
+
+## Part 6: Making the loop survive real models
+
+**Principle:** every failure has one planned response; temporary LLM errors are retried,
+permanent ones stop at once.
+
+[`src/agent_from_scratch/manual/loop.py#L152-L170`](src/agent_from_scratch/manual/loop.py#L152-L170)
+
+```python
+            key = f"{name}:{json.dumps(arguments, sort_keys=True, default=str)}"
+            seen_calls[key] += 1
+            if seen_calls[key] > MAX_IDENTICAL_CALLS:
+                return _stop(result, "loop_detected")
+...
+            if tool is None:
+                unknown_calls += 1
+                if unknown_calls > MAX_UNKNOWN_TOOL_CALLS:
+                    return _stop(result, "unknown_tool")
+                text = f"error: there is no tool named {name!r}. Available tools: "
+...
+            elif problems := validate(arguments, tool.schema["function"].get("parameters", {})):
+                text = f"error: invalid arguments for {name}: " + "; ".join(problems)
+```
+
+[`src/agent_from_scratch/manual/llm.py#L135-L140`](src/agent_from_scratch/manual/llm.py#L135-L140)
+and [`src/agent_from_scratch/manual/retry.py#L29-L36`](src/agent_from_scratch/manual/retry.py#L29-L36)
+
+```python
+        raise LLMError(
+            f"{url} returned {status}: {_error_text(response)}",
+            retryable=status == 429 or status >= 500,  # busy or broken now, maybe not later
+        )
+```
+
+```python
+    def call(*args, **kwargs):
+        for attempt in range(1, attempts + 1):
+            try:
+                return llm(*args, **kwargs)
+            except LLMError as error:
+                if not error.retryable or attempt == attempts:
+                    raise
+                sleep(base_delay * 2 ** (attempt - 1))  # exponential backoff: 1s, 2s, 4s...
+```
+
+**Why it matters:** the error is classified **where it happens** (`chat()` knows the status),
+and the retry is a **wrapper**, so the loop never sees a retry. A 404 fails after 1 attempt; a
+timeout gets 3.
+**Break it:** retry every error. A misspelled model name retries for seconds before failing.
+
+---
+
+## Part 7: Tracing
+
+**Principle:** one JSON line per event, metadata only unless asked; the rule lives in one place.
+
+[`src/agent_from_scratch/shared/trace.py#L62-L69`](src/agent_from_scratch/shared/trace.py#L62-L69)
+
+```python
+    def event(self, type: str, *, content: dict | None = None, **fields) -> None:
+        self._seq += 1
+        record = {"run_id": self.run_id, "seq": self._seq, "ts": self._clock(), "type": type}
+        record.update(fields)
+        if self._include_content and content:
+            record["content"] = content
+        with self.path.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+```
+
+**Why it matters:** every caller passes prompts and results as `content=`, and only this method
+decides whether they're written. Privacy can't be forgotten by one caller. Opening and closing
+the file per event means a crash keeps everything up to the crash.
+**Break it:** write `content` always. Every trace now holds the user's notes and questions.
+
+---
+
+## Part 8: Evals
+
+**Principle:** grade with code, outcome and trajectory; reliability is pass^k.
+
+[`src/agent_from_scratch/shared/evals.py#L86-L97`](src/agent_from_scratch/shared/evals.py#L86-L97)
+
+```python
+def grade_outcome(task: Task, answer: str | None) -> list[str]:
+    """Why the answer fails; an empty list means it passes."""
+    if answer is None:
+        return ["no answer"]
+    text = answer.lower()
+    problems = [
+        f"missing one of {variants}"
+        for variants in task.answer_all_of
+        if not any(v.lower() in text for v in variants)
+    ]
+    problems += [f"contains {bad!r}" for bad in task.answer_none_of if bad.lower() in text]
+    return problems
+```
+
+[`src/agent_from_scratch/shared/evals.py#L128-L137`](src/agent_from_scratch/shared/evals.py#L128-L137)
+
+```python
+def pass_at_k(n: int, c: int, k: int) -> float:
+    """Chance that at least one of k runs passes, estimated from c passes in n runs."""
+...
+    return 1 - comb(n - c, k) / comb(n, k)
+...
+def pass_hat_k(n: int, c: int, k: int) -> float:
+    """Chance that ALL k runs pass (reliability), estimated from c passes in n runs (τ-bench)."""
+    return comb(c, k) / comb(n, k)
+```
+
+**Why it matters:** the grader returns **reasons**, not just pass or fail, so a failure tells
+you why. Each required fact accepts variants ("09:00", "9 am"); forbidden phrases catch "not on
+the 14th". pass^k is the number a customer feels.
+**Break it:** require one exact string. Correct answers phrased differently fail.
+
+---
+
+## Step 6: The same agent in LangGraph
+
+**Principle:** the same loop, as nodes and edges; the defaults are the difference.
+
+[`src/agent_from_scratch/langgraph_agent/agent.py#L86-L105`](src/agent_from_scratch/langgraph_agent/agent.py#L86-L105)
+
+```python
+    bound = model.bind_tools(tools)  # the tool schemas go with every request, like yours
+
+    def call_model(state: MessagesState) -> dict:
+...
+        reply = bound.invoke([SystemMessage(system_prompt), *state["messages"]])
+        return {"messages": [reply]}  # MessagesState APPENDS this, like messages.append()
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("model", call_model)
+...
+    graph.add_node("tools", ToolNode(tools, handle_tool_errors=True))
+    graph.add_edge(START, "model")
+...
+    graph.add_conditional_edges("model", tools_condition, {"tools": "tools", END: END})
+    graph.add_edge("tools", "model")
+    return graph.compile()
+```
+
+**Why it matters:** line for line, this is Part 4: `call_model` is the LLM call,
+`tools_condition` is `if not calls`, `ToolNode` is the `for` loop, and the last edge is the loop
+back. `handle_tool_errors=True` is Part 5's rule, which is **not** LangGraph's default.
+**Break it:** `ToolNode(tools)`. The eval dropped to 92%, with one crashed run.
+
+---
+
+## Step 7: MCP
+
+**Principle:** the tool registry behind a protocol: the server checks the token before anything
+runs; only expected errors cross the network.
+
+[`src/agent_from_scratch/mcp_tools/server.py#L52-L59`](src/agent_from_scratch/mcp_tools/server.py#L52-L59)
+
+```python
+    async def verify_token(self, token: str) -> AccessToken | None:
+        if not secrets.compare_digest(token.encode(), self._expected):
+            return None  # the SDK answers 401 before any MCP method runs
+...
+        return AccessToken(
+            token=token, client_id="local-agent", scopes=[SCOPE], resource=self._resource
+        )
+```
+
+[`src/agent_from_scratch/mcp_tools/client.py#L60-L82`](src/agent_from_scratch/mcp_tools/client.py#L60-L82)
+
+```python
+    def tools(self) -> dict[str, Tool]:
+        """tools/list, as the registry your loop already takes."""
+        listing = self._portal.call(self._client.list_tools)
+...
+            registry[tool.name] = Tool(partial(self._call, tool.name), schema)
+...
+    def _call(self, name: str, **arguments) -> str:
+        """tools/call. Returns the text, or raises McpToolError when the server says it failed."""
+        result = self._portal.call(partial(self._client.call_tool, name, arguments))
+...
+        if result.is_error:
+            raise McpToolError(text)
+```
+
+**Why it matters:** `verify_token` runs before any MCP method, so no token means 401; in the
+cloud, only this method changes (to a Cognito JWT check). On the client, `tools()` turns
+`tools/list` into the same `Tool` registry the loop already takes, so the loop doesn't change.
+**Break it:** catch `ValueError` on the server instead of `InvalidQueryError`. A
+`UnicodeDecodeError` is a `ValueError`, and its details would cross the network.

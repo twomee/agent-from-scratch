@@ -61,6 +61,8 @@ don't use it.
 
 ## Part 0: Set up the project like a real one
 
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-0-project-hygiene) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-0-project-hygiene)
+
 **Goal:** a repo you'd be happy to show a reviewer, before the first line of agent code.
 
 ### Build
@@ -99,6 +101,8 @@ model, your boundaries are wrong.
 ---
 
 ## Part 1: The model is a stateless HTTP endpoint
+
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-1-the-model-is-a-stateless-http-endpoint) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-1-the-model-is-a-stateless-http-endpoint)
 
 **Goal:** talk to the model with nothing but HTTP, and prove to yourself it remembers nothing.
 
@@ -210,6 +214,8 @@ and parsing. Strands' `BedrockModel` is this function pointed at Bedrock's Conve
 
 ## Part 2: Memory is a list you send every time
 
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-2-memory-is-the-list-you-send) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-2-memory-is-the-list-you-send)
+
 **Goal:** a chat that "remembers," and a precise understanding of what that costs.
 
 ### Predict first
@@ -294,6 +300,8 @@ prompt first, never edited) makes agents faster.
 ---
 
 ## Part 3: The old way: tools through text (ReAct)
+
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-3-react-tools-through-text) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-3-react-tools-through-text)
 
 **Goal:** give the model a tool using nothing but text, and feel why the industry moved on.
 
@@ -384,6 +392,8 @@ common, and why native tool calling (next part) took over.
 ---
 
 ## Part 4: Native tool calling and the real loop
+
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-4-native-tool-calling-and-the-loop) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-4-native-tool-calling-and-the-loop)
 
 **Goal:** the agent loop, the way every modern framework does it.
 
@@ -525,6 +535,8 @@ answer"), it would be a **workflow**: cheaper, predictable, and often the better
 
 ## Part 5: Tools are an interface for a model
 
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-5-tools-are-an-interface-for-a-model) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-5-tools-are-an-interface-for-a-model)
+
 **Goal:** learn why tool design matters as much as prompt design.
 
 ### Predict first
@@ -600,6 +612,8 @@ it *allowed* to do.
 
 ## Part 6: Making the loop survive real models
 
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-6-making-the-loop-survive-real-models) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-6-making-the-loop-survive-real-models)
+
 **Goal:** an agent that fails safely, instead of looping, crashing or hanging.
 
 ### Predict first
@@ -653,6 +667,8 @@ defaults. Now you know which defaults to look for, and what to ask when choosing
 
 ## Part 7: Tracing: see what the agent did
 
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-7-tracing) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-7-tracing)
+
 **Goal:** a complete, replayable record of every run.
 
 ### Predict first
@@ -703,6 +719,8 @@ contain personal data. (Your AgentCore code logged `ok=True`, never the prompt. 
 ---
 
 ## Part 8: Measure it: one success proves nothing
+
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-8-evals) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-8-evals)
 
 **Goal:** know how good your agent is, with numbers.
 
@@ -813,6 +831,8 @@ security and scale. Now you can judge the trade-off instead of taking it on fait
    A **node** is one step: a function that gets the state and returns an update. An **edge**
    is what runs next: a normal edge always goes the same way, and a conditional edge
    (`tools_condition`) decides at run time. Built in `src/agent_from_scratch/langgraph_agent/`.
+
+   > **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#step-6-the-same-agent-in-langgraph) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#step-6-the-same-agent-in-langgraph)
 2. **One tool as an MCP server.** Move `search_notes` into a separate MCP server, and have your
    loop call `tools/list` and `tools/call` over the protocol. You'll recognize the
    `initialize` → `tools/list` → `tools/call` sequence from your interceptor's logs.
@@ -824,6 +844,8 @@ security and scale. Now you can judge the trade-off instead of taking it on fait
    talks to the MCP server (hop 2), with `loop.py` deciding in between. The model never sees
    MCP. A **stdio** server is a local subprocess with no auth; a **remote** one has a URL, so
    it needs a token, scope and audience check. Built in `src/agent_from_scratch/mcp_tools/`.
+
+   > **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#step-7-mcp) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#step-7-mcp)
 3. **Deploy it.** That's where agent-evals already is: AgentCore Runtime, Gateway, Identity.
 
 Each step should feel like *"oh, that's my loop, with X added"*. If it feels like magic,
