@@ -806,9 +806,24 @@ security and scale. Now you can judge the trade-off instead of taking it on fait
 1. **The same agent in LangGraph.** Rebuild Part 4 with `create_agent`, run the *same* eval
    tasks from Part 8, and compare: success, turns, tokens, and lines of code. Now you're
    evaluating a framework with your own numbers.
+
+   ![Your loop as a LangGraph graph: two nodes, a normal edge and a conditional edge.](docs/diagrams/step-6-langgraph-graph.png)
+   *Your loop as a LangGraph graph: two nodes, a normal edge and a conditional edge.*
+
+   A **node** is one step: a function that gets the state and returns an update. An **edge**
+   is what runs next: a normal edge always goes the same way, and a conditional edge
+   (`tools_condition`) decides at run time. Built in `src/agent_from_scratch/langgraph_agent/`.
 2. **One tool as an MCP server.** Move `search_notes` into a separate MCP server, and have your
    loop call `tools/list` and `tools/call` over the protocol. You'll recognize the
    `initialize` → `tools/list` → `tools/call` sequence from your interceptor's logs.
+
+   ![Three processes and two hops: your agent is a client of the model and of the tools.](docs/diagrams/step-7-mcp-two-hops.png)
+   *Three processes and two hops: your agent is a client of the model and of the tools.*
+
+   Your agent is a client **twice**: `llm.py` talks to the model (hop 1) and `client.py`
+   talks to the MCP server (hop 2), with `loop.py` deciding in between. The model never sees
+   MCP. A **stdio** server is a local subprocess with no auth; a **remote** one has a URL, so
+   it needs a token, scope and audience check. Built in `src/agent_from_scratch/mcp_tools/`.
 3. **Deploy it.** That's where agent-evals already is: AgentCore Runtime, Gateway, Identity.
 
 Each step should feel like *"oh, that's my loop, with X added"*. If it feels like magic,

@@ -144,10 +144,14 @@ uv run --env-file .env python -m agent_from_scratch.mcp_tools.server
 uv run --env-file .env python evals/run.py 5 --mcp
 ```
 
-### The memory map PDF
+### The memory map PDF and the diagrams
+
+Every diagram has one source, `docs/diagrams/*.excalidraw` (open it at excalidraw.com, or edit
+the JSON). After changing one, rebuild both outputs:
 
 ```bash
-uv run python scripts/make_memory_map.py    # rebuilds docs/part-summaries.pdf
+uv run python scripts/render_diagram.py docs/diagrams/<name>.excalidraw   # its PNG, for GUIDE.md
+uv run python scripts/make_memory_map.py                                  # docs/part-summaries.pdf
 ```
 
 ## 3. Investigate
