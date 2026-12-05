@@ -10,3 +10,6 @@ traces/
 !.env.example
 .idea/
 .vscode/
+
+# Claude Code: personal, local-only instructions (never public)
+CLAUDE.local.md
