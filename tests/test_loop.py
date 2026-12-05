@@ -1,10 +1,21 @@
-from agent_from_scratch.loop import MAX_ERROR_CHARS, run_agent, run_tool
+from agent_from_scratch.llm import LLMError
+from agent_from_scratch.loop import MAX_ERROR_CHARS, MAX_RESULT_CHARS, run_agent, run_tool
 from agent_from_scratch.tools import Tool
 
 WEATHER = {"Haifa": "19°C", "Eilat": "27°C"}
 WEATHER_TOOL = Tool(
     lambda city: WEATHER[city],
-    {"type": "function", "function": {"name": "get_weather", "parameters": {}}},
+    {
+        "type": "function",
+        "function": {
+            "name": "get_weather",
+            "parameters": {
+                "type": "object",
+                "properties": {"city": {"type": "string"}},
+                "required": ["city"],
+            },
+        },
+    },
 )
 TOOLS = {"get_weather": WEATHER_TOOL}
 
@@ -86,16 +97,23 @@ def test_every_request_carries_the_tool_schemas():
     assert llm.requests[0][1] == [WEATHER_TOOL.schema]
 
 
-def test_unknown_tool_stops_without_an_answer():
-    llm = ScriptedLLM(asks(call("get_wether", city="Haifa")))
+def test_unknown_tool_tells_the_model_the_valid_names():
+    """Part 6: a typo can be fixed, so tell the model instead of stopping."""
+    llm = ScriptedLLM(asks(call("get_wether", city="Haifa")), says("ok"))
 
     result = run_agent("Weather?", llm, TOOLS)
 
-    assert (result.answer, result.stop_reason, result.turns) == (None, "unknown_tool", 1)
+    assert result.stop_reason == "answered"
+    record = result.tool_calls[0]
+    assert record.failed
+    assert (
+        record.result == "error: there is no tool named 'get_wether'. Available tools: get_weather"
+    )
 
 
 def test_max_turns_stops_without_an_answer():
-    llm = ScriptedLLM(*[asks(call("get_weather", city="Haifa"))] * 3)
+    cities = ["Haifa", "Eilat", "Haifa"]  # different calls, so it isn't a detected loop
+    llm = ScriptedLLM(*[asks(call("get_weather", city=c)) for c in cities])
 
     result = run_agent("Weather?", llm, TOOLS, max_turns=3)
 
@@ -146,7 +164,8 @@ def test_wrong_arguments_become_an_error_result():
     record = run_agent("Weather?", llm, TOOLS).tool_calls[0]
 
     assert record.failed
-    assert "TypeError" in record.result
+    assert "missing required argument 'city'" in record.result
+    assert "unknown argument 'town'" in record.result
 
 
 def test_a_long_error_is_cut():
@@ -162,3 +181,102 @@ def test_a_successful_call_is_not_marked_failed():
     llm = ScriptedLLM(asks(call("get_weather", city="Haifa")), says("19°C"))
 
     assert run_agent("Weather?", llm, TOOLS).tool_calls[0].failed is False
+
+
+# ---------------------------------------------------------------- Part 6: every failure mode
+def test_invalid_arguments_never_reach_the_tool():
+    ran = []
+    tool = Tool(lambda city: ran.append(city) or "?", WEATHER_TOOL.schema)
+    llm = ScriptedLLM(asks(call("get_weather", city=42)), says("Sorry"))
+
+    record = run_agent("Weather?", llm, {"get_weather": tool}).tool_calls[0]
+
+    assert ran == []
+    assert (
+        record.result
+        == "error: invalid arguments for get_weather: 'city' must be a string, got int"
+    )
+
+
+def test_unknown_tools_again_and_again_stop_the_run():
+    llm = ScriptedLLM(
+        asks(call("get_wether", city="Haifa")),
+        asks(call("weather", city="Haifa")),
+        asks(call("forecast", city="Haifa")),
+    )
+
+    result = run_agent("Weather?", llm, TOOLS)
+
+    assert (result.answer, result.stop_reason, result.turns) == (None, "unknown_tool", 3)
+
+
+def test_the_same_call_three_times_is_a_loop():
+    llm = ScriptedLLM(*[asks(call("get_weather", city="Haifa"))] * 3)
+
+    result = run_agent("Weather?", llm, TOOLS)
+
+    assert (result.answer, result.stop_reason, result.turns) == (None, "loop_detected", 3)
+    assert len(result.tool_calls) == 2  # the third identical call never ran
+
+
+def test_same_tool_with_different_arguments_is_not_a_loop():
+    llm = ScriptedLLM(
+        asks(call("get_weather", city="Haifa")),
+        asks(call("get_weather", city="Eilat")),
+        asks(call("get_weather", city="Haifa")),
+        says("done"),
+    )
+
+    assert run_agent("Weather?", llm, TOOLS).stop_reason == "answered"
+
+
+def test_an_llm_failure_stops_with_the_reason():
+    def failing(messages, tools):
+        raise LLMError("cannot reach http://localhost:11434/api/chat", retryable=True)
+
+    result = run_agent("Weather?", failing, TOOLS)
+
+    assert (result.answer, result.stop_reason, result.turns) == (None, "llm_error", 1)
+    assert "cannot reach" in result.error
+
+
+def test_an_llm_failure_mid_run_keeps_what_happened_so_far():
+    responses = iter([{"message": asks(call("get_weather", city="Haifa"))}])
+
+    def fails_second_time(messages, tools):
+        try:
+            return next(responses)
+        except StopIteration:
+            raise LLMError("500: boom", retryable=True) from None
+
+    result = run_agent("Weather?", fails_second_time, TOOLS)
+
+    assert (result.stop_reason, result.turns) == ("llm_error", 2)
+    assert [c.result for c in result.tool_calls] == ["19°C"]
+
+
+def test_tokens_are_summed_over_every_turn():
+    responses = iter(
+        [
+            {
+                "message": asks(call("get_weather", city="Haifa")),
+                "prompt_eval_count": 100,
+                "eval_count": 10,
+            },
+            {"message": says("19°C"), "prompt_eval_count": 130, "eval_count": 5},
+        ]
+    )
+
+    result = run_agent("Weather?", lambda m, t: next(responses), TOOLS)
+
+    assert (result.input_tokens, result.output_tokens) == (230, 15)
+
+
+def test_huge_tool_output_is_cut():
+    tool = Tool(lambda city: "x" * 50_000, WEATHER_TOOL.schema)
+
+    text, failed = run_tool(tool, "get_weather", {"city": "Haifa"})
+
+    assert not failed
+    assert len(text) < MAX_RESULT_CHARS + 50
+    assert text.endswith("[output cut: too long]")
