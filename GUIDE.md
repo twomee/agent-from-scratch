@@ -46,6 +46,9 @@ Every part has the same five sections:
    hints. Write the code yourself.
 5. **Done when:** checks that prove it works, then **"What frameworks do for you here."**
 
+Each part has a diagram of its mechanism. The editable Excalidraw source sits next to each
+image in `docs/diagrams/`.
+
 Answers to the prediction questions are hidden in collapsible blocks. Open them only *after*
 you have written your answer and run the experiment.
 
@@ -59,6 +62,9 @@ don't use it.
 ## Part 0: Set up the project like a real one
 
 **Goal:** a repo you'd be happy to show a reviewer, before the first line of agent code.
+
+![Only llm.py talks HTTP, so tests can swap in a fake LLM. Tooling runs on every commit and PR.](docs/diagrams/part-0-project-setup.png)
+*Only `llm.py` talks HTTP, so tests can swap in a fake LLM. Tooling runs on every commit and PR.*
 
 ### Build
 
@@ -106,6 +112,9 @@ model, your boundaries are wrong.
 2. What do you think is in the response besides the text? List the fields you expect.
 
 ### Learn
+
+![One request in, one JSON out. Nothing survives between requests.](docs/diagrams/part-1-stateless-endpoint.png)
+*One request in, one JSON out. Nothing survives between requests.*
 
 Ollama exposes a REST API on `localhost:11434`. The endpoint for conversations is
 `POST /api/chat`. The minimum request:
@@ -216,6 +225,9 @@ and parsing. Strands' `BedrockModel` is this function pointed at Bedrock's Conve
 
 ### Learn
 
+![Your program re-sends the list every turn. The budget drops the oldest turns, never the facts.](docs/diagrams/part-2-memory-list.png)
+*Your program re-sends the list every turn. The budget drops the oldest turns, never the facts.*
+
 Memory is not a feature of the model. It's a **list in your program**:
 
 ```
@@ -294,6 +306,9 @@ prompt first, never edited) makes agents faster.
 2. If the model writes `Action: get_weather[Haifa]`, who actually calls the weather API?
 
 ### Learn
+
+![The model only writes text. The stop sequence, the regex and the tool run are your code.](docs/diagrams/part-3-react.png)
+*The model only writes text. The stop sequence, the regex and the tool run are your code.*
 
 In October 2022, Yao et al. published **ReAct: Synergizing Reasoning and Acting in Language
 Models**. The idea: prompt the model to "alternate the generation of thoughts and actions" in
@@ -383,6 +398,9 @@ common, and why native tool calling (next part) took over.
 3. After you run the tool, how does the model learn the result?
 
 ### Learn
+
+![The model asks for tools, your code runs every call, and the results go back as messages.](docs/diagrams/part-4-tool-calling-loop.png)
+*The model asks for tools, your code runs every call, and the results go back as messages.*
 
 Since mid-2023, model APIs accept a `tools` list and return **structured** tool calls instead
 of free text. The model was trained on this format, and the server parses it for you. No
@@ -521,6 +539,9 @@ answer"), it would be a **workflow**: cheaper, predictable, and often the better
 
 ### Learn
 
+![Tool output is more messages: an error the model can act on, or an attacker's instructions.](docs/diagrams/part-5-tool-interface.png)
+*Tool output is more messages: an error the model can act on, or an attacker's instructions.*
+
 Anthropic calls this the **agent-computer interface** (ACI) and says to "invest just as much
 effort" in it as in human interfaces. The practical rules, from their two engineering posts:
 
@@ -591,6 +612,9 @@ model, or stop?
 
 ### Learn
 
+![Every failure gets one response: tell the model, retry, stop with a reason, or prevent it.](docs/diagrams/part-6-failure-modes.png)
+*Every failure gets one response: tell the model, retry, stop with a reason, or prevent it.*
+
 Failure modes you should handle explicitly:
 
 | Failure | Example | Response |
@@ -643,6 +667,9 @@ A run gave a wrong answer yesterday. What would you need to know to find out why
 
 ### Learn
 
+![The loop sends events to an injected tracer, which writes one JSON line per event.](docs/diagrams/part-7-tracing.png)
+*The loop sends events to an injected tracer, which writes one JSON line per event.*
+
 Logs tell you *that* something happened. A **trace** tells you the whole story of *one run*,
 in order: every model call (input, output, tokens, latency), every tool call (arguments,
 result, duration), and how the run ended. For agents, the trace **is** the debugging tool,
@@ -692,6 +719,9 @@ contain personal data. (Your AgentCore code logged `ok=True`, never the prompt. 
    good?
 
 ### Learn
+
+![Both tasks pass@5. Only Task B is reliable (pass^5).](docs/diagrams/part-8-pass-at-k.png)
+*Both tasks pass@5. Only Task B is reliable (pass^5).*
 
 You've seen it already in agent-evals: the same prompt gave three different answers on three
 runs. Models are **non-deterministic**, so measurement means repetition.
@@ -757,6 +787,9 @@ and where a judge is (and isn't) needed.
 
 **Goal:** be able to explain every managed service as "my loop, plus X."
 
+![Each piece of your loop, and the product that replaces it.](docs/diagrams/part-9-framework-map.png)
+*Each piece of your loop, and the product that replaces it.*
+
 | You built | Strands | LangGraph | AgentCore |
 |---|---|---|---|
 | `llm.chat()` | `BedrockModel` | a chat-model node | Bedrock (the model itself) |
@@ -778,6 +811,9 @@ security and scale. Now you can judge the trade-off instead of taking it on fait
 ---
 
 ## Part 10: Next steps
+
+![Each next step is your loop plus one thing.](docs/diagrams/part-10-next-steps.png)
+*Each next step is your loop plus one thing.*
 
 1. **The same agent in LangGraph.** Rebuild Part 4 with `create_agent`, run the *same* eval
    tasks from Part 8, and compare: success, turns, tokens, and lines of code. Now you're
