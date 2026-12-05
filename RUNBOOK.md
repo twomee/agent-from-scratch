@@ -1,8 +1,9 @@
 # Runbook
 
 Redo every part on your own: setup, then one **lab** per part with the exact commands in order,
-then how to investigate what happened. The theory is in [GUIDE.md](GUIDE.md); the one-page
-summary is [docs/part-summaries.pdf](docs/part-summaries.pdf).
+then how to investigate what happened. The theory is in [GUIDE.md](GUIDE.md), the code behind
+each principle in [CODE_TOUR.md](CODE_TOUR.md), and the one-page summary in
+[docs/part-summaries.pdf](docs/part-summaries.pdf).
 
 Each lab has the same shape:
 - **Goal:** what the part proves.
