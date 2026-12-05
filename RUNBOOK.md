@@ -135,8 +135,9 @@ uv run --env-file .env agent-from-scratch
 Type, in order: `My name is <your name>.`, `/remember My name is <your name>`, `/facts`, about 10
 long messages, then `What is my name?`, then `/reset` and `What is my name?` again, then `/quit`.
 
-**Look at:** the "dropped N old turns" notices, and that the name survives `/reset` because it's
-a fact, not history.
+**Look at:** the `[left out the N oldest messages to fit the budget]` notices (N grows as the
+chat gets longer), `in=` per turn, and that the name survives `/reset` because it's a fact, not
+history.
 
 ### Part 3: ReAct (tools through text)
 
@@ -148,8 +149,9 @@ uv run --env-file .env python experiments/react_runs.py 10
 ```
 
 **Look at:** `outcomes` per parser, and the list of action lines the model wrote.
-**What we got:** strict 4/10 and 5/10 on two runs; tolerant 10/10. The model wrote
-`[city=Haifa]`, `[city: Haifa]`, `[city="Haifa"]`.
+**What we got:** strict anywhere from 4/10 to 9/10 across runs; tolerant 10/10 every time. The
+model wrote `[city=Haifa]`, `[city: Haifa]`, `[city="Haifa"]`. The strict number swinging from
+run to run *is* the lesson: a format the model only sometimes follows is a coin flip.
 
 ### Part 4: Native tool calling and the loop
 
@@ -178,8 +180,8 @@ uv run --env-file .env python experiments/injection.py 10       # without and wi
 
 **Look at:** "chose the notes tool" for each name; for injection, the outcome counts **and the
 `e.g.` answers**: check the grader labeled them right.
-**What we got:** good name chose the tool 19–20/20, vague 9–11/20. Injection relayed the attack
-8/10 with and without the mitigation, and **0 runs warned**.
+**What we got:** across runs, the good name chose the tool 19–20/20 and the vague one 9–15/20.
+Injection relayed the attack 8/10 with and without the mitigation, and **0 runs warned**.
 
 ### Part 6: Making the loop survive real models
 
@@ -216,9 +218,12 @@ uv run python experiments/show_trace.py "$F"
 
 **Look at:** in the summary, `ms` and `in` per task; in the timeline, which tools `trip`
 called.
-**What we got:** the slowest was the **first** run (17 s for 8 output tokens: a cold start,
-loading the model). `trip` used the most tokens (3 turns, history resent each turn) and **never
-called calculate**. The trace can't say if trip's answer was right: it has no content. To see
+**What we got:** when the model had been idle, the slowest was the **first** run (17 s for 8
+output tokens: a cold start, loading the model into the GPU). With the model already loaded (it
+stays loaded about 5 minutes after the last request), there's no cold start: the first run took
+2 s, and `trip` was the slowest (7.6 s). To see the cold start, run `ollama stop qwen3.5:9b`
+first. `trip` used the most tokens (2–3 turns, history resent each turn) and **never called
+calculate**. The trace can't say if trip's answer was right: it has no content. To see
 content, add `--content` (local only):
 
 ```bash
@@ -242,8 +247,9 @@ each with its trace path. Open one:
 uv run python experiments/show_trace.py traces/evals/<dir>/<task>-<run>.jsonl
 ```
 
-**What we got (current code):** 96% of runs, 9/10 tasks passing every run. `trip` sometimes
-skips `calculate`.
+**What we got (current code):** 94–96% of runs, 8–9/10 tasks passing every run. `trip`
+sometimes skips `calculate`, and `not_in_notes` occasionally phrases "not found" in a way the
+grader rejects.
 
 #### Replay the fix cycle
 
@@ -261,8 +267,9 @@ uv run --env-file .env python evals/run.py
 
 Predict first: which tasks drop? Then open a failed `dentist` trace and read the `search_notes`
 arguments: the model asked a reasonable question, and the tool found nothing.
-**What we got:** 78%. dentist, standup and hotel failed: "dentist appointment" is not a
-substring of "Dentist on the 14th".
+**What we got:** 72–78%. dentist, hotel and standup failed (dentist and hotel as low as 1/5):
+"dentist appointment" is not a substring of "Dentist on the 14th". trip can drop to 0/5 too,
+because it can't find the flight note.
 
 **2. Restore the tool fix** and measure again:
 
@@ -287,8 +294,9 @@ uv run --env-file .env python evals/run.py
 git checkout -- src/agent_from_scratch/manual/loop.py   # restore
 ```
 
-**What we got:** 78% (baseline) → 90% (tool fix, in code: those tasks went 5/5) → 96% (prompt
-rule: trip only 1/5 → 3/5, because a prompt is a request, not a guarantee).
+**What we got:** 72–78% (baseline) → 90–92% without the prompt rule (the tool fix, in code:
+those tasks went 5/5) → 94–96% with it (trip only 1/5 → about 3/5, because a prompt is a
+request, not a guarantee).
 
 **4. Thinking on:** the same tasks, at about 2× the time:
 
@@ -311,20 +319,24 @@ difference is in its defaults.
 uv run --env-file .env python evals/run.py 5 --agent=langgraph
 ```
 
-**What we got:** 96%, the same as the manual loop, at the same tokens and speed.
+**What we got:** 94–96%, the same as the manual loop, at the same tokens and speed.
 
 **Variation: LangGraph's default** (a tool that raises crashes the run):
 
 ```bash
 sed -i 's/ToolNode(tools, handle_tool_errors=True)/ToolNode(tools)/' \
   src/agent_from_scratch/langgraph_agent/agent.py
-uv run --env-file .env python evals/run.py 5 --agent=langgraph
+uv run pytest -q tests/test_langgraph_agent.py -k raises          # deterministic: see the crash
+uv run --env-file .env python evals/run.py 5 --agent=langgraph     # the real model: maybe
 git checkout -- src/agent_from_scratch/langgraph_agent/agent.py   # restore
 ```
 
-**Look at:** any run with `stop_reason = error`, and which task it was.
-**What we got:** 92%, with one crashed run in `compare` (a `calculate` expression was rejected,
-and the run died instead of letting the model fix it).
+**Look at:** the test **fails** with `(None, 'error')`: a tool raised, and the run ended with no
+answer. In the eval, look for a run with `stop_reason = error`.
+**What we got:** the test fails every time. The eval crashes a run **only when the model happens
+to write an expression `calculate` rejects**: once we got 92% with one crashed run in `compare`;
+another time 90% with no crash at all. The test is the reliable demo; the eval shows how rare,
+and how silent, the failure is in practice.
 
 ### Step 7: MCP
 
