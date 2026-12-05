@@ -193,3 +193,13 @@ def test_a_broken_response_is_not_retryable():
         chat(MESSAGES, settings=SETTINGS, client=FakeOllama(body="not json").client())
 
     assert not raised.value.retryable
+
+
+def test_thinking_is_off_by_default_and_can_be_turned_on():
+    server = FakeOllama()
+
+    chat(MESSAGES, settings=SETTINGS, client=server.client())
+    assert server.sent()["think"] is False
+
+    chat(MESSAGES, settings=SETTINGS, client=server.client(), think=True)
+    assert server.sent()["think"] is True
