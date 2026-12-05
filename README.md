@@ -5,6 +5,10 @@ The goal is to understand what frameworks (Strands, LangGraph) and platforms (Ag
 do for you, by building each piece yourself first.
 
 - **The guide:** [GUIDE.md](GUIDE.md). Follow it in order.
+- **How to run it:** [RUNBOOK.md](RUNBOOK.md): setup, the command for each part, and how to
+  investigate a run.
+- **The summary:** [docs/part-summaries.pdf](docs/part-summaries.pdf), one card per part.
 - **Model:** `qwen3.5:9b` on a local [Ollama](https://ollama.com) (RTX 3060, 12 GB).
-- **Rule:** an HTTP client and test tools are allowed. Agent libraries (LangChain, LangGraph,
-  Strands, the `ollama` SDK) are not, until Part 10.
+- **Rule:** the hand-built agent (`src/agent_from_scratch/manual/`) uses only an HTTP client, no
+  agent library; a test enforces it. LangGraph lives apart, in `langgraph_agent/` (step 6), and
+  MCP in `mcp_tools/` (step 7).
