@@ -1,8 +1,9 @@
 """Part 8: run every task k times, grade each run, print the results table.
 
 Run (with OLLAMA_URL and MODEL set):
-    uv run python evals/run.py            # k=5, thinking off
-    uv run python evals/run.py 5 --think  # same tasks, thinking on
+    uv run python evals/run.py                     # the manual agent, k=5, thinking off
+    uv run python evals/run.py 5 --think           # same tasks, thinking on
+    uv run python evals/run.py 5 --agent=langgraph # the same tasks on the LangGraph agent
 
 Traces (metadata + the grade) go to traces/evals/<timestamp>/. Read failed ones with
 experiments/show_trace.py <path>.
@@ -12,6 +13,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from agent_from_scratch.langgraph_agent.agent import make_agent as make_langgraph_agent
 from agent_from_scratch.manual.llm import LLMSettings, chat
 from agent_from_scratch.manual.loop import run_agent
 from agent_from_scratch.shared.evals import load_tasks, run_task, summarize
@@ -37,15 +39,29 @@ def main() -> None:
     tasks = load_tasks(ROOT / "evals" / "tasks.json")
     tools = build_registry(ROOT / "notes")
 
-    def agent(user_input, tracer):
+    def manual_agent(user_input, tracer):
         return run_agent(user_input, llm, tools, tracer=tracer)
 
-    trace_dir = ROOT / "traces" / "evals" / f"{datetime.now():%Y%m%d-%H%M%S}"
+    which = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--agent=")), "manual")
+    if which == "langgraph":
+        agent = make_langgraph_agent(
+            settings.base_url,
+            settings.model,
+            ROOT / "notes",
+            think=think,
+            timeout=settings.timeout_seconds,
+        )
+    elif which == "manual":
+        agent = manual_agent
+    else:
+        sys.exit(f"unknown --agent={which!r}: use manual or langgraph")
+
+    trace_dir = ROOT / "traces" / "evals" / f"{datetime.now():%Y%m%d-%H%M%S}-{which}"
 
     def tracer_for(task, run):
         return JsonlTracer(trace_dir, run_id=f"{task.id}-{run}")
 
-    print(f"model={settings.model} think={think} k={k} tasks={len(tasks)}")
+    print(f"agent={which} model={settings.model} think={think} k={k} tasks={len(tasks)}")
     print(f"traces: {trace_dir.relative_to(ROOT)}\n")
     header = f"{'task':18} {'pass':>5} {'outcome':>7} {'traj':>5} {'pass^k':>6} {'pass@k':>6}"
     print(header + f" {'turns':>5} {'tokens':>7} {'sec':>5}")

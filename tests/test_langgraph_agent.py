@@ -1,0 +1,185 @@
+"""The LangGraph agent, tested without a real model: a fake chat model that replays AIMessages."""
+
+import ast
+from pathlib import Path
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+
+from agent_from_scratch.langgraph_agent.agent import _to_result, build_graph, make_tools, run_graph
+from agent_from_scratch.shared.trace import JsonlTracer, read_trace
+
+SRC = Path(__file__).resolve().parent.parent / "src" / "agent_from_scratch"
+
+
+class ScriptedChatModel(BaseChatModel):
+    """Returns the given AIMessages in order. bind_tools records the tools and returns itself."""
+
+    replies: list
+    bound_tools: list = []
+
+    def bind_tools(self, tools, **kwargs):
+        self.bound_tools = [t.name for t in tools]
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        return ChatResult(generations=[ChatGeneration(message=self.replies.pop(0))])
+
+    @property
+    def _llm_type(self) -> str:
+        return "scripted"
+
+
+def ask(name, call_id="c1", **args):
+    return AIMessage(
+        content="",
+        tool_calls=[{"name": name, "args": args, "id": call_id}],
+        usage_metadata={"input_tokens": 100, "output_tokens": 10, "total_tokens": 110},
+    )
+
+
+def say(text):
+    return AIMessage(
+        content=text,
+        usage_metadata={"input_tokens": 130, "output_tokens": 5, "total_tokens": 135},
+    )
+
+
+def run(tmp_path, *replies, max_turns=10, tracer=None):
+    (tmp_path / "home.md").write_text("Dentist on the 14th at 09:00\n", encoding="utf-8")
+    model = ScriptedChatModel(replies=list(replies))
+    graph = build_graph(model, make_tools(tmp_path))
+    return run_graph(graph, "When is my dentist appointment?", max_turns=max_turns, tracer=tracer)
+
+
+# ---------------------------------------------------------------- the boundary
+def test_the_manual_agent_never_imports_a_framework():
+    """manual/ must stay 'from scratch'. Checked on the source, so a stray import can't hide."""
+    for path in (SRC / "manual").glob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            else:
+                continue
+            for name in names:
+                assert not name.startswith(("langchain", "langgraph")), f"{path.name}: {name}"
+
+
+def test_shared_code_never_imports_either_agent():
+    """shared/ is the contract both agents meet; it must not depend on either of them."""
+    for path in (SRC / "shared").glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert "agent_from_scratch.manual" not in text, path.name
+        assert "agent_from_scratch.langgraph_agent" not in text, path.name
+
+
+# ---------------------------------------------------------------- the graph
+def test_answer_without_tools(tmp_path):
+    result = run(tmp_path, say("Hello"))
+
+    assert (result.answer, result.stop_reason, result.turns) == ("Hello", "answered", 1)
+
+
+def test_one_tool_call_then_an_answer(tmp_path):
+    result = run(tmp_path, ask("search_notes", query="dentist"), say("On the 14th at 09:00."))
+
+    assert (result.answer, result.stop_reason, result.turns) == (
+        "On the 14th at 09:00.",
+        "answered",
+        2,
+    )
+    assert [(c.name, c.arguments, c.failed) for c in result.tool_calls] == [
+        ("search_notes", {"query": "dentist"}, False)
+    ]
+    assert result.tool_calls[0].result == "home.md: Dentist on the 14th at 09:00"
+    assert (result.input_tokens, result.output_tokens) == (230, 15)
+
+
+def test_every_tool_is_bound_to_the_model(tmp_path):
+    model = ScriptedChatModel(replies=[say("hi")])
+    build_graph(model, make_tools(tmp_path))
+
+    assert model.bound_tools == ["get_current_time", "calculate", "search_notes"]
+
+
+def test_unknown_tool_tells_the_model_the_valid_names(tmp_path):
+    """LangGraph's default here matches your Part 6."""
+    result = run(tmp_path, ask("get_wether", city="Haifa"), say("ok"))
+
+    record = result.tool_calls[0]
+    assert record.failed
+    assert "not a valid tool" in record.result
+    assert "search_notes" in record.result
+
+
+def test_invalid_arguments_go_back_to_the_model(tmp_path):
+    result = run(tmp_path, ask("search_notes", q="dentist"), say("ok"))
+
+    assert result.stop_reason == "answered"
+    assert result.tool_calls[0].failed
+
+
+def test_a_tool_that_raises_goes_back_to_the_model(tmp_path):
+    """LangGraph's default re-raises and ends the run with no answer (the eval caught it in
+    compare). With handle_tool_errors=True the model gets the error and can fix its call."""
+    result = run(
+        tmp_path,
+        ask("calculate", call_id="c1", expression="15% of 980"),
+        ask("calculate", call_id="c2", expression="0.15 * 980"),
+        say("147"),
+    )
+
+    assert (result.answer, result.stop_reason) == ("147", "answered")
+    assert [(c.failed, c.result) for c in result.tool_calls][1] == (False, "147.0")
+    assert result.tool_calls[0].failed
+    # LangGraph's own wording, with the exception's repr: compare your loop's
+    # "error: calculate failed with SyntaxError: invalid syntax"
+    assert result.tool_calls[0].result.startswith("Error: SyntaxError(")
+    assert result.tool_calls[0].result.endswith("Please fix your mistakes.")
+
+
+def test_a_call_cut_off_by_a_crash_is_recorded_as_failed_not_missing():
+    """The adapter bug the eval exposed: a crashed call used to vanish, and the grader then
+    reported 'never called calculate'."""
+    messages = [HumanMessage("x"), ask("calculate", expression="2 +")]
+
+    result = _to_result(messages, "error", "SyntaxError: invalid syntax")
+
+    assert [(c.name, c.failed) for c in result.tool_calls] == [("calculate", True)]
+    assert result.tool_calls[0].result == "error: SyntaxError: invalid syntax"
+
+
+def test_a_call_cut_off_by_the_step_limit_is_left_out():
+    messages = [HumanMessage("x"), ask("calculate", expression="2 + 2")]
+
+    assert _to_result(messages, "max_turns", None).tool_calls == []
+
+
+def test_the_recursion_limit_is_max_turns(tmp_path):
+    replies = [ask("search_notes", call_id=f"c{i}", query=f"dentist{i}") for i in range(5)]
+
+    result = run(tmp_path, *replies, max_turns=2)
+
+    assert (result.answer, result.stop_reason) == (None, "max_turns")
+    assert result.turns == 3  # the 3rd model step ran; its tools step hit the limit
+
+
+def test_a_trace_has_the_same_shape_as_the_manual_one(tmp_path):
+    tracer = JsonlTracer(tmp_path / "traces", run_id="r")
+
+    run(tmp_path, ask("search_notes", query="dentist"), say("On the 14th."), tracer=tracer)
+
+    events = read_trace(tracer.path)
+    assert [e["type"] for e in events] == [
+        "run_start",
+        "llm_call",
+        "tool_call",
+        "llm_call",
+        "run_end",
+    ]
+    assert events[-1]["stop_reason"] == "answered"
+    assert "14th" not in str(events)  # metadata only, like the manual agent
