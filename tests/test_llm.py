@@ -162,3 +162,34 @@ def test_the_prompt_never_appears_in_error_messages():
         chat(secret, settings=SETTINGS, client=server.client())
 
     assert "4111" not in str(raised.value)
+
+
+# ---------------------------------------------------------------- Part 6: retryable or not
+@pytest.mark.parametrize(
+    ("status", "retryable"),
+    [(500, True), (503, True), (429, True), (404, False), (400, False)],
+)
+def test_server_errors_are_retryable_client_errors_are_not(status, retryable):
+    server = FakeOllama(status=status, body={"error": "x"})
+
+    with pytest.raises(LLMError) as raised:
+        chat(MESSAGES, settings=SETTINGS, client=server.client())
+
+    assert raised.value.retryable is retryable
+
+
+@pytest.mark.parametrize(
+    "error", [httpx.ConnectError("refused"), httpx.ReadTimeout("slow")], ids=["down", "timeout"]
+)
+def test_network_failures_are_retryable(error):
+    with pytest.raises(LLMError) as raised:
+        chat(MESSAGES, settings=SETTINGS, client=FakeOllama(raises=error).client())
+
+    assert raised.value.retryable
+
+
+def test_a_broken_response_is_not_retryable():
+    with pytest.raises(LLMError) as raised:
+        chat(MESSAGES, settings=SETTINGS, client=FakeOllama(body="not json").client())
+
+    assert not raised.value.retryable

@@ -15,7 +15,15 @@ class LLMError(Exception):
 
     The message must say what failed in words a developer can act on (which URL, which status),
     but never include the prompt: it can hold personal data.
+
+    retryable (Part 6): True when the same request may work if sent again (timeout, connection
+    refused, 429, 5xx). False when it never will (404 model not found, 400 bad request, a
+    broken response): retrying a permanent failure only wastes time.
     """
+
+    def __init__(self, message: str, *, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 @dataclass(frozen=True)
@@ -111,15 +119,23 @@ def chat(
     try:
         response = http.post(url, json=body, timeout=settings.timeout_seconds)
     except httpx.TimeoutException as error:
-        raise LLMError(f"no answer from {url} within {settings.timeout_seconds}s") from error
+        raise LLMError(
+            f"no answer from {url} within {settings.timeout_seconds}s", retryable=True
+        ) from error
     except httpx.TransportError as error:  # connection refused, DNS, reset...
-        raise LLMError(f"cannot reach {url} (is Ollama running?): {error}") from error
+        raise LLMError(
+            f"cannot reach {url} (is Ollama running?): {error}", retryable=True
+        ) from error
     finally:
         if owns_client:
             http.close()
 
     if response.is_error:
-        raise LLMError(f"{url} returned {response.status_code}: {_error_text(response)}")
+        status = response.status_code
+        raise LLMError(
+            f"{url} returned {status}: {_error_text(response)}",
+            retryable=status == 429 or status >= 500,  # busy or broken now, maybe not later
+        )
     try:
         data = response.json()
     except ValueError as error:
