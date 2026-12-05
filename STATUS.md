@@ -6,7 +6,7 @@ _Updated 2026-12-05 (end of session)._
 
 - **The guide, Parts 0-8: done.** An agent built by hand on a local model (`qwen3.5:9b`),
   from raw HTTP to an eval suite, each part built, run, and measured.
-- **Track C, steps 1-7: done.**
+- **Roadmap steps 1-7: done** (the agent, tracing, evals, failure analysis, LangGraph, MCP).
 - **The docs are complete, and every lab was re-run end to end** (2026-12-05): all commands
   work, and the results match within the model's variance.
 
@@ -44,7 +44,7 @@ The task that stays unreliable: `trip` skips `calculate` in 1-4 of 5 runs, whate
 
 ## Next
 
-1. **Step 8: deploy on AWS** (joins Track B, in agent-evals). The MCP server needs only its
+1. **Step 8: deploy on AWS** (continues in the agent-evals repo). The MCP server needs only its
    token verifier swapped for a Cognito JWT check (`src/agent_from_scratch/mcp_tools/server.py`,
    `StaticTokenVerifier`). **Start here.**
 2. **A second model** on the same eval: `ollama pull llama3.1:8b`, then

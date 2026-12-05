@@ -1,4 +1,4 @@
-"""Builds docs/part-summaries.pdf: the memory map of the guide and Track C.
+"""Builds docs/part-summaries.pdf: the memory map of the guide and roadmap steps 6-7.
 
 For each part: the core idea in one line, the key principles, and the part's diagram. The guide's
 diagrams are drawn from their .excalidraw sources as vector shapes, so they stay sharp at any
