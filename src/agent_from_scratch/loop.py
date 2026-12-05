@@ -19,12 +19,14 @@ Every stop says why (stop_reason). Never a made-up answer.
 """
 
 import json
+import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from agent_from_scratch.llm import LLMError
 from agent_from_scratch.tools import Tool
+from agent_from_scratch.trace import NullTracer, Tracer
 from agent_from_scratch.validation import validate
 
 # llm(messages, tool_schemas) -> Ollama's response dict (llm.chat with settings bound, or a fake).
@@ -87,6 +89,37 @@ def run_agent(
     *,
     system_prompt: str = SYSTEM_PROMPT,
     max_turns: int = MAX_TURNS,
+    tracer: Tracer | None = None,
+) -> AgentResult:
+    """Run one task. `tracer` (Part 7) receives one event per step; None means no tracing."""
+    tracer = tracer or NullTracer()
+    started = time.perf_counter()
+    tracer.event(
+        "run_start", tools=sorted(tools), max_turns=max_turns, content={"user": user_input}
+    )
+    result = _loop(user_input, llm, tools, system_prompt, max_turns, tracer)
+    tracer.event(
+        "run_end",
+        stop_reason=result.stop_reason,
+        turns=result.turns,
+        tool_calls=len(result.tool_calls),
+        failed_tool_calls=sum(c.failed for c in result.tool_calls),
+        in_tokens=result.input_tokens,
+        out_tokens=result.output_tokens,
+        ms=_ms_since(started),
+        error=result.error,
+        content={"answer": result.answer},
+    )
+    return result
+
+
+def _loop(
+    user_input: str,
+    llm: LLMFn,
+    tools: dict[str, Tool],
+    system_prompt: str,
+    max_turns: int,
+    tracer: Tracer,
 ) -> AgentResult:
     messages = [
         {"role": "system", "content": system_prompt},
@@ -99,14 +132,26 @@ def run_agent(
 
     for turn in range(1, max_turns + 1):
         result.turns = turn
+        started = time.perf_counter()
         try:
             response = llm(messages, schemas)
         except LLMError as error:  # retries, if any, already happened inside `llm`
+            tracer.event("llm_error", turn=turn, ms=_ms_since(started), error=str(error))
             return _stop(result, "llm_error", error=str(error))
         result.input_tokens += response.get("prompt_eval_count", 0)
         result.output_tokens += response.get("eval_count", 0)
 
         message = response["message"]
+        tracer.event(
+            "llm_call",
+            turn=turn,
+            ms=_ms_since(started),
+            in_tokens=response.get("prompt_eval_count", 0),
+            out_tokens=response.get("eval_count", 0),
+            cached_tokens=response.get("prompt_eval_cached_count", 0),
+            tool_calls=[c["function"]["name"] for c in message.get("tool_calls") or []],
+            content={"text": message.get("content", "")},
+        )
         # The model's own request goes into the history BEFORE the results: the model is
         # stateless, and a result with no call in front of it answers a question nobody asked.
         messages.append(message)
@@ -127,6 +172,7 @@ def run_agent(
             if seen_calls[key] > MAX_IDENTICAL_CALLS:
                 return _stop(result, "loop_detected")
 
+            started = time.perf_counter()
             tool = tools.get(name)
             if tool is None:
                 unknown_calls += 1
@@ -143,9 +189,26 @@ def run_agent(
 
             result.tool_calls.append(ToolCallRecord(name, arguments, text, failed))
             messages.append({"role": "tool", "tool_name": name, "content": text})
+            tracer.event(
+                "tool_call",
+                turn=turn,
+                name=name,
+                args=arguments,  # kept on purpose, see trace.py
+                ok=not failed,
+                ms=_ms_since(started),
+                result_chars=len(text),
+                # Errors are kept: short, about our code, and you need them most when debugging.
+                # They may echo an argument, which is already recorded above.
+                error=text if failed else None,
+                content={"result": text},
+            )
 
     # Your decision (B): a cap, then stop and say why. Never a made-up answer.
     return _stop(result, "max_turns")
+
+
+def _ms_since(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
 
 
 def _stop(result: AgentResult, reason: str, *, error: str | None = None) -> AgentResult:
