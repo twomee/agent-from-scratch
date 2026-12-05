@@ -240,6 +240,8 @@ REPO_DIAGRAMS = {
     "PART 5": "part-5-tool-interface.excalidraw",
     "PART 7": "part-7-tracing.excalidraw",
     "PART 8": "part-8-pass-at-k.excalidraw",
+    "STEP 6": "step-6-langgraph-graph.excalidraw",
+    "STEP 7": "step-7-mcp-two-hops.excalidraw",
 }
 DIAGRAM_WIDTH = 150 * mm
 
@@ -248,176 +250,6 @@ RULES = [
     "<b>Guarantees belong in code</b>; prompts only change the odds",
     "<b>The model proposes, your code disposes</b>: it executes, validates, authorizes",
 ]
-
-
-# ---------------------------------------------------------------- drawn diagrams (no repo PNG)
-BOX_FILL = {
-    "model": "#cdc1ff",
-    "code": "#a5d8ff",
-    "tool": "#b2f2bb",
-    "end": "#e9ecef",
-    "note": "#fff9db",
-}
-
-
-def _box(d, x, y, w, h, text, fill, size=8.5, bold=True):
-    d.add(
-        Rect(
-            x,
-            y,
-            w,
-            h,
-            rx=5,
-            ry=5,
-            fillColor=colors.HexColor(fill),
-            strokeColor=INK,
-            strokeWidth=0.8,
-        )
-    )
-    lines = text.split("\n")
-    top = y + h / 2 + (len(lines) - 1) * (size + 1) / 2 - size / 3
-    for i, line in enumerate(lines):
-        d.add(
-            String(
-                x + w / 2,
-                top - i * (size + 1),
-                line,
-                textAnchor="middle",
-                fontName="DejaVu-Bold" if bold and i == 0 else "DejaVu",
-                fontSize=size,
-                fillColor=INK,
-            )
-        )
-
-
-def _arrow(d, points, dashed=False):
-    for (x1, y1), (x2, y2) in pairwise(points):
-        d.add(
-            Line(
-                x1,
-                y1,
-                x2,
-                y2,
-                strokeColor=INK,
-                strokeWidth=0.9,
-                strokeDashArray=[3, 2] if dashed else None,
-            )
-        )
-    (x1, y1), (x2, y2) = points[-2], points[-1]
-    if x2 == x1:
-        tip = [x2, y2, x2 - 3, y2 + (-5 if y2 > y1 else 5), x2 + 3, y2 + (-5 if y2 > y1 else 5)]
-    else:
-        tip = [x2, y2, x2 + (-5 if x2 > x1 else 5), y2 - 3, x2 + (-5 if x2 > x1 else 5), y2 + 3]
-    d.add(Polygon(tip, fillColor=INK, strokeColor=INK, strokeWidth=0.5))
-
-
-def _label(d, x, y, text, size=7.5, anchor="middle", color=MUTED):
-    d.add(String(x, y, text, textAnchor=anchor, fontName="DejaVu", fontSize=size, fillColor=color))
-
-
-def langgraph_diagram():
-    d = Drawing(DIAGRAM_WIDTH, 150)
-    _box(d, 5, 70, 50, 24, "START", BOX_FILL["end"])
-    _box(d, 110, 64, 100, 36, "model\n(node)", BOX_FILL["model"])
-    _box(d, 300, 64, 110, 36, "tools\n(node: ToolNode)", BOX_FILL["tool"])
-    _box(d, 300, 116, 60, 24, "END", BOX_FILL["end"])
-    _arrow(d, [(55, 82), (110, 82)])
-    _arrow(d, [(210, 88), (300, 88)], dashed=True)
-    _label(d, 255, 93, "tool_calls? yes", color=INK)
-    _arrow(d, [(180, 100), (180, 128), (300, 128)], dashed=True)
-    _label(d, 240, 132, "tool_calls? no", color=INK)
-    _arrow(d, [(355, 64), (355, 40), (160, 40), (160, 64)])
-    _label(d, 257, 30, "tools \u2192 model: always (normal edge)", color=INK)
-    _label(d, 255, 76, "tools_condition", size=7)
-    _label(
-        d,
-        5,
-        8,
-        "solid = normal edge (always)     dashed = conditional edge (decided at run "
-        "time)     state = MessagesState (your messages list)",
-        anchor="start",
-        size=7,
-    )
-    return d
-
-
-def mcp_diagram():
-    d = Drawing(DIAGRAM_WIDTH, 215)
-    # Three PROCESSES. Arrows between them cross a process boundary (a network or a pipe);
-    # arrows inside your agent are plain function calls between files.
-    _box(d, 0, 110, 62, 52, "Ollama\n(process)\nruns the model", BOX_FILL["model"], size=7.5)
-    _box(d, 363, 110, 62, 52, "MCP server\n(process)\nruns the tools", BOX_FILL["tool"], size=7.5)
-    d.add(
-        Rect(
-            82,
-            95,
-            261,
-            100,
-            rx=6,
-            ry=6,
-            fillColor=colors.HexColor("#e7f5ff"),
-            strokeColor=INK,
-            strokeWidth=0.9,
-        )
-    )
-    d.add(
-        String(
-            212,
-            182,
-            "Your agent (process) = the MCP host",
-            textAnchor="middle",
-            fontName="DejaVu-Bold",
-            fontSize=8.5,
-            fillColor=INK,
-        )
-    )
-    _box(d, 90, 114, 65, 44, "llm.py\nLLM client\ntalks to model", BOX_FILL["code"], size=7)
-    _box(d, 175, 114, 75, 44, "loop.py\nthe agent loop\ndecides", "#74c0fc", size=7)
-    _box(d, 270, 114, 65, 44, "client.py\nMCP client\ncalls tools", BOX_FILL["code"], size=7)
-    _arrow(d, [(175, 136), (155, 136)])  # loop -> llm.py: a function call
-    _arrow(d, [(250, 136), (270, 136)])  # loop -> client.py: a function call
-    _label(d, 212, 102, "inside: plain function calls between files", size=6.5)
-    # Between processes: hop 1 and hop 2.
-    _arrow(d, [(62, 142), (90, 142)])
-    _arrow(d, [(90, 130), (62, 130)])
-    _label(d, 72, 150, "hop 1", color=INK, size=6)
-    _arrow(d, [(335, 142), (363, 142)])
-    _arrow(d, [(363, 130), (335, 130)])
-    _label(d, 349, 150, "hop 2", color=INK, size=6)
-    _label(d, 31, 100, "the model never", size=6.5, color=colors.HexColor("#c92a2a"))
-    _label(d, 31, 92, "sees MCP", size=6.5, color=colors.HexColor("#c92a2a"))
-    _label(
-        d,
-        212,
-        80,
-        "hop 1 = /api/chat (tool calling)     hop 2 = MCP: tools/list \u00b7 "
-        "tools/call, over one of two transports:",
-        size=7,
-        color=INK,
-    )
-    _box(
-        d,
-        0,
-        8,
-        205,
-        60,
-        "stdio (local)\nserver = a subprocess of the agent\n"
-        "talks over stdin / stdout\nno network, no auth",
-        BOX_FILL["note"],
-        size=7.5,
-    )
-    _box(
-        d,
-        220,
-        8,
-        205,
-        60,
-        "Remote (streamable HTTP)\nserver = a URL, shared by many agents\n"
-        "needs auth: token + scope + audience\nonly safe error messages out",
-        BOX_FILL["note"],
-        size=7.5,
-    )
-    return d
 
 
 # ---------------------------------------------------------------- excalidraw -> vector
@@ -525,14 +357,9 @@ def excalidraw_drawing(path):
     return drawing
 
 
-DRAWN_DIAGRAMS = {"STEP 6": langgraph_diagram, "STEP 7": mcp_diagram}
-
-
 def diagram(lbl):
     if lbl in REPO_DIAGRAMS:
         return excalidraw_drawing(DIAGRAM_DIR / REPO_DIAGRAMS[lbl])
-    if lbl in DRAWN_DIAGRAMS:
-        return DRAWN_DIAGRAMS[lbl]()
     return None
 
 
