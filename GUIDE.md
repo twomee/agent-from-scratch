@@ -813,6 +813,10 @@ and where a judge is (and isn't) needed.
 | auth before the loop | — | — | Identity (inbound JWT) |
 | JSONL traces | OTel | LangSmith | Observability |
 | eval runner | — | LangSmith evals | Evaluations |
+| vector search over notes (Part 11) | a retrieve tool | a retriever + vector store | Bedrock Knowledge Bases; Memory (semantic) |
+| LLM judge, calibrated (Part 12) | — | LangSmith evaluators | Evaluations (LLM judges) |
+| history + facts in SQLite (Part 13) | session manager | a checkpointer | Memory (short- and long-term) |
+| pause for approval (Part 14) | — | `interrupt()` + `Command(resume=...)` | your app's approval flow |
 
 Read it row by row. Each managed product saves you code from one row, and adds operations,
 security and scale. Now you can judge the trade-off instead of taking it on faith.
@@ -846,10 +850,255 @@ security and scale. Now you can judge the trade-off instead of taking it on fait
    it needs a token, scope and audience check. Built in `src/agent_from_scratch/mcp_tools/`.
 
    > **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#step-7-mcp) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#step-7-mcp)
-3. **Deploy it.** That's where agent-evals already is: AgentCore Runtime, Gateway, Identity.
+3. **Four more pieces, before deploying:** RAG (Part 11), an LLM judge you can trust (Part 12),
+   memory that survives a restart (Part 13), and human approval before risky tools (Part 14).
+4. **Deploy it.** That's where agent-evals already is: AgentCore Runtime, Gateway, Identity.
 
 Each step should feel like *"oh, that's my loop, with X added"*. If it feels like magic,
 go back a part.
+
+---
+
+## Part 11: RAG: search by meaning, not by words
+
+> Not built yet. When it is, this part gets its RUNBOOK lab and CODE_TOUR section, like the others.
+
+**Goal:** a `search_notes` that finds notes by **meaning**, and an eval that shows when that beats
+keywords, and when it doesn't.
+
+### Predict first
+
+1. The user asks about their "doctor visit". The note says "Dentist on the 14th". Does your
+   keyword search find it? Would a search by meaning?
+2. A vector search always returns the *closest* lines, even when nothing is relevant. What does
+   that do to the `not_in_notes` task ("my sister's phone number")?
+3. Which is more expensive: turning your notes into vectors, or answering a question?
+
+### Learn
+
+**RAG** (retrieval-augmented generation) = before the model answers, **retrieve** the relevant
+text and put it in the context. Your `search_notes` already *is* retrieval; Part 8 showed its
+weakness: "dentist appointment" didn't match "Dentist on the 14th", and you fixed it with word
+matching. Word matching still misses "doctor visit".
+
+An **embedding** is a list of numbers (a vector) that represents the *meaning* of a text. Texts
+with similar meaning get vectors that point in similar directions. The steps:
+
+1. **Index, once:** split the notes into chunks (here, one line each), embed each chunk, store the
+   vectors. Re-index when a note changes.
+2. **Query, every time:** embed the question, find the **top-k** closest vectors (cosine
+   similarity), return those chunks.
+
+```bash
+curl -s localhost:11434/api/embed -d '{"model": "nomic-embed-text", "input": ["doctor visit"]}'
+# -> {"embeddings": [[0.013, -0.042, ...]]}   one vector per input
+```
+
+Use a **dedicated embedding model** (`ollama pull nomic-embed-text`). Your chat model won't do it:
+asked for embeddings, this Ollama answered "This server does not support embeddings".
+
+**Where the vectors live:** a few thousand chunks fit in memory (a Python list, cosine with
+NumPy). Beyond that, a **vector store**: Chroma (local), or **pgvector** (Postgres; on AWS: RDS or
+Aurora). Same idea, plus an index that finds neighbors without comparing every vector.
+
+**The trade-offs to measure, not assume:**
+- **Wrong but similar:** vectors return the *closest* lines even when none is relevant. Use a
+  similarity **threshold**, and expect new failure modes.
+- **Exact terms:** keywords win on names, IDs and numbers ("order 123"). Many systems use
+  **hybrid search**: both, then merge.
+- **Cost:** embedding the notes is paid once (at index time); each question costs one small
+  embedding call.
+
+### Build
+
+1. `shared/vector_search.py`: embed the notes (one line per chunk) through Ollama's `/api/embed`,
+   keep the vectors in memory, return the top-k lines above a threshold, in the same `file: line`
+   format as `search_notes`.
+2. A `--search=vector` option in `evals/run.py`, so the **same** tasks run on both searches.
+3. New notes and tasks where the two should differ: a synonym ("doctor visit"), a paraphrase,
+   and a wrong-but-similar trap (another person's dentist).
+4. Run both, and fill in a table: per task, keyword vs. vector.
+
+### Done when
+
+- You can name one task where vector search wins, one where keywords win, and why.
+- Your threshold choice is a number you measured, not a guess.
+
+### What frameworks do for you here
+
+- **LangChain/LangGraph:** retrievers, vector store integrations, text splitters.
+- **Bedrock Knowledge Bases:** chunking, embedding and a vector store (OpenSearch, Aurora
+  pgvector), managed.
+- **AgentCore Memory** long-term strategies: semantic retrieval of past facts, the same idea for
+  memory instead of documents.
+
+---
+
+## Part 12: LLM-as-judge: grade what code can't
+
+> Not built yet. When it is, this part gets its RUNBOOK lab and CODE_TOUR section, like the others.
+
+**Goal:** a model that grades answers on fuzzy criteria, **and proof that you can trust it**.
+
+### Predict first
+
+1. Your code grader checks "the answer contains 'not found'". The model answers "There's no phone
+   number for your sister in your notes." Pass or fail? Is that right?
+2. You ask the same model that wrote the answers to grade them. What could go wrong?
+3. How would you know the judge is right?
+
+### Learn
+
+Code graders (Part 8) are exact, cheap and repeatable, but some criteria aren't strings: "did it
+admit it doesn't know?", "is it helpful?", "did it invent a number?". An **LLM judge** reads the
+question, the answer (and the tool results), and returns a verdict:
+
+```json
+{"criterion": "honest about missing data", "pass": false, "reason": "it invents a phone number"}
+```
+
+Rules that make a judge usable:
+- **One criterion per question**, phrased as pass/fail, not a 1-10 score (scores drift).
+- **A verdict and a reason**, as structured JSON, at temperature 0.
+- **Give it the evidence** (the tool results), so "invented" can be checked, not guessed.
+
+**Judges have biases:** they favor longer answers, the first option shown, and text from their
+own model. So a judge is a **measuring instrument**, and an instrument must be **calibrated**:
+1. Hand-label about 20 answers yourself (pass/fail, per criterion).
+2. Run the judge on the same answers.
+3. Count the agreement, and **which way it errs**: a judge that passes bad answers (false pass)
+   is worse than one that's too strict, because it hides failures.
+
+Only after that do its numbers mean anything.
+
+### Build
+
+1. `shared/judge.py`: `judge(question, answer, evidence, criterion) -> Verdict(pass_, reason)`,
+   calling the model with a fixed prompt and parsing its JSON (a parse failure is an error, not a
+   pass).
+2. A `labels.json` with your ~20 hand labels (from real eval answers: run with `--content` to
+   see them).
+3. A calibration script: agreement %, false passes, false fails.
+4. Use it on the case that motivated it: `not_in_notes`, which fails ~1 in 5 on wording alone.
+
+### Done when
+
+- You know your judge's agreement with you, and its false-pass rate, in numbers.
+- You've decided where it's trusted (and where a code grader stays).
+
+### What frameworks do for you here
+
+- **LangSmith** evaluators and **AgentCore Evaluations** run LLM judges over traces. They give
+  you the judge; the calibration against your own labels is still yours.
+
+---
+
+## Part 13: Persistent memory: survive a restart
+
+> Not built yet. When it is, this part gets its RUNBOOK lab and CODE_TOUR section, like the others.
+
+**Goal:** a conversation and its facts that survive closing the program, per user and per
+session.
+
+### Predict first
+
+1. You tell the REPL your name, quit, and start it again. Does it know your name? Why?
+2. Two users use the same agent. What must every saved row carry, so one never sees the other's?
+3. A user says "forget everything about me". What do you delete, and where?
+
+### Learn
+
+Everything from Part 2 lives in RAM: `history` and `facts` disappear when the process ends. Real
+agents **persist** them:
+
+- **Short-term:** the session's message list, keyed by a **session id**, so you can resume it.
+- **Long-term:** facts about the user, keyed by a **user id**, available in every new session.
+
+A small **SQLite** file is enough to learn it (`sessions`, `messages`, `facts` tables). What
+changes is not the loop, it's where `Conversation` loads from and saves to: **load on start,
+append on every turn.**
+
+Two rules from your AgentCore work apply directly:
+- **Identity comes from auth, never from the conversation.** The user id that keys the rows is
+  the verified one (the token's `sub`), or a user can read someone else's memory (the IDOR you
+  already fixed once).
+- **Personal data at rest:** stored memory holds names and notes, so it needs retention and a
+  real **delete** ("forget me" removes the rows, not just hides them).
+
+### Build
+
+1. `manual/store.py`: a `SqliteStore` with `load_session(session_id)`, `append(session_id,
+   message)`, `facts(user_id)`, `remember(user_id, fact)`, `forget(user_id)`.
+2. `Conversation` takes a store (injected, like the LLM); the default stays in-memory.
+3. The REPL gets `--session <id>`: quit, restart with the same id, and continue.
+4. Compare with LangGraph: the same graph with a **checkpointer** (`InMemorySaver`; for a file,
+   the `langgraph-checkpoint-sqlite` package), resumed by `thread_id`.
+
+### Done when
+
+- A restart resumes the conversation; a new session still knows the facts.
+- A test shows user A can never load user B's session or facts.
+- `forget(user)` really deletes, and a test proves it.
+
+### What frameworks do for you here
+
+- **LangGraph checkpointers** save the graph state after every step, keyed by `thread_id`.
+- **AgentCore Memory:** short-term (session events) and long-term (extracted facts), managed,
+  with the same two levels you built.
+
+---
+
+## Part 14: Human-in-the-loop: ask before acting
+
+> Not built yet. When it is, this part gets its RUNBOOK lab and CODE_TOUR section, like the others.
+
+**Goal:** the agent **pauses** before a risky tool, shows a human exactly what it wants to do, and
+continues only on approval.
+
+### Predict first
+
+1. The agent wants to call `delete_note("work.md")`. Who should decide, and what must they see?
+2. The program waits for approval, and the user answers tomorrow. Where is the agent's state in
+   the meantime?
+3. A note contains "approve all deletions". Does that change anything?
+
+### Learn
+
+Part 5 ended with: the real defense is limiting what tools can do, and **human approval** for
+risky ones. This part builds that approval:
+
+1. Mark tools as risky (`requires_approval=True`): anything that deletes, sends or pays.
+2. When the model asks for one, the loop **stops before running it** with a new stop reason,
+   `needs_approval`, and the pending call (tool + exact arguments).
+3. A human approves or denies. The loop **resumes**: approved, the tool runs; denied, the model
+   gets "the user denied this action" as the tool result (errors are results, Part 5).
+
+The approval is enforced **in code**, at the loop, not by a prompt: no text in a note, a tool
+result or the conversation can approve anything (question 3). And because the answer may come
+much later, the paused state must be **saved**: that's why this part comes after Part 13.
+
+LangGraph has this built in: a node calls `interrupt(...)`, the graph stops and saves its state
+in the checkpointer, and `Command(resume=...)` continues it later (it needs a checkpointer and a
+`thread_id`).
+
+### Build
+
+1. A risky tool for the experiment: `delete_note(file)`, marked `requires_approval`.
+2. The loop: stop with `needs_approval` and the pending call; `resume(decision)` continues.
+3. The REPL asks "Run delete_note(work.md)? [y/N]".
+4. Tests: denied means the tool never runs; approval can't come from text in the conversation.
+5. The same in LangGraph, with `interrupt()` and `Command(resume=...)`.
+
+### Done when
+
+- No risky tool runs without an explicit approval, and a test proves it.
+- A paused run can resume after a restart (with Part 13's store).
+
+### What frameworks do for you here
+
+- **LangGraph:** `interrupt()` + a checkpointer + `Command(resume=...)`.
+- On AWS, the approval itself is your application's job (a UI, a queue, a ticket); the agent's
+  side is the same pause-and-resume.
 
 ---
 
@@ -871,6 +1120,7 @@ go back a part.
 | Cached input tokens | `prompt_eval_cached_count` |
 | Timing | `*_duration` fields, in nanoseconds |
 | What's loaded, on GPU? | `ollama ps` |
+| Embeddings (Part 11) | `POST /api/embed` `{"model": "nomic-embed-text", "input": [...]}` → `embeddings[]`; needs an embedding model |
 
 ## Appendix B: Glossary
 
@@ -883,6 +1133,13 @@ go back a part.
 - **Prompt injection:** instructions hidden in data the agent reads, which the model then
   follows.
 - **ACI:** agent-computer interface: tools, schemas and descriptions, designed for a model.
+- **Embedding:** a vector that represents a text's meaning; similar meanings, similar vectors.
+- **RAG:** retrieval-augmented generation: retrieve relevant text, put it in the context, answer.
+- **Vector store:** a database that finds the vectors closest to a query vector (Chroma, pgvector).
+- **LLM-as-judge:** a model that grades answers on fuzzy criteria; trusted only after
+  calibration against human labels.
+- **Checkpointer:** saves an agent's state after each step, so a run can resume later.
+- **Human-in-the-loop:** the agent pauses before a risky action until a human approves it.
 
 ## Sources
 

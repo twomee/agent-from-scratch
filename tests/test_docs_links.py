@@ -75,9 +75,16 @@ def test_every_relative_link_and_anchor_resolves(doc):
             assert anchor in anchors(path), f"{doc}: no heading for #{anchor} in {path.name}"
 
 
+NOT_BUILT = "Not built yet."
+
+
 def test_every_guide_part_links_its_lab_and_code():
+    """Parts 1-8 and 11-14. A part marked "Not built yet" is exempt; once the note is removed,
+    the part must link its RUNBOOK lab and its CODE_TOUR section, so the three docs stay in sync."""
     guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
-    for part in range(1, 9):
+    for part in [*range(1, 9), *range(11, 15)]:
         section = guide.split(f"## Part {part}:", 1)[1].split("\n## ", 1)[0]
+        if NOT_BUILT in section:
+            continue
         assert "](RUNBOOK.md#" in section, f"Part {part} has no RUNBOOK link"
         assert "](CODE_TOUR.md#" in section, f"Part {part} has no CODE_TOUR link"

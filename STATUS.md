@@ -63,6 +63,11 @@ The task that stays unreliable: `trip` skips `calculate` in 1-4 of 5 runs, whate
 
 Order and estimates decided 2026-12-06: about 15-20 hours (4-5 afternoons) for 1-4.
 
+Each of 1-4 is written as a guide part (`GUIDE.md` Parts 11-14), marked "Not built yet". **When
+a part is built:** add its lab to `RUNBOOK.md`, its code to `CODE_TOUR.md`, and replace the
+"Not built yet" note with the Run it / See it in code links. `tests/test_docs_links.py` enforces
+this: once the note is gone, the part must link both.
+
 **Later, smaller:**
 - **A second model** on the same eval: `ollama pull llama3.1:8b`, then
   `MODEL=llama3.1:8b uv run --env-file .env python evals/run.py`. The harness is ready.
