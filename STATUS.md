@@ -44,13 +44,19 @@ The task that stays unreliable: `trip` skips `calculate` in 1-4 of 5 runs, whate
 
 ## Next
 
-1. **Step 8: deploy on AWS** (continues in the agent-evals repo). The MCP server needs only its
+1. **RAG: a vector store for `search_notes`. Start here** (decided 2026-12-06: before step 8).
+   Build a semantic `search_notes` (embeddings + similarity search) next to the keyword one, and
+   compare them on the same eval. Add notes and tasks where they should differ: synonyms
+   ("doctor visit" for the dentist note), paraphrases, and wrong-but-similar lines. First
+   decisions to make: the embedding model (e.g. `nomic-embed-text` on Ollama) and where vectors
+   live (in memory, Chroma, or pgvector). Same working mode: decide and predict first.
+2. **Step 8: deploy on AWS** (continues in the agent-evals repo). The MCP server needs only its
    token verifier swapped for a Cognito JWT check (`src/agent_from_scratch/mcp_tools/server.py`,
-   `StaticTokenVerifier`). **Start here.**
-2. **A second model** on the same eval: `ollama pull llama3.1:8b`, then
+   `StaticTokenVerifier`).
+3. **A second model** on the same eval: `ollama pull llama3.1:8b`, then
    `MODEL=llama3.1:8b uv run --env-file .env python evals/run.py`. The harness is ready.
-3. **Guide Part 9** (the map: this code vs. Strands, LangGraph, AgentCore), then Part 10.
-4. **Open question:** `not_in_notes` fails ~1 in 5. A content trace would show whether the model
+4. **Guide Part 9** (the map: this code vs. Strands, LangGraph, AgentCore), then Part 10.
+5. **Open question:** `not_in_notes` fails ~1 in 5. A content trace would show whether the model
    invented a number or only phrased "not found" in a way the grader rejects.
-5. **Make `trip` reliable:** a prompt only raised it to ~3/5. Try a code fix (for example, a
+6. **Make `trip` reliable:** a prompt only raised it to ~3/5. Try a code fix (for example, a
    tool that computes the time difference) and measure.
