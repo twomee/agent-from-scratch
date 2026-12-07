@@ -870,59 +870,137 @@ keywords, and when it doesn't.
 
 1. The user asks about their "doctor visit". The note says "Dentist on the 14th". Does your
    keyword search find it? Would a search by meaning?
-2. A vector search always returns the *closest* lines, even when nothing is relevant. What does
-   that do to the `not_in_notes` task ("my sister's phone number")?
-3. Which is more expensive: turning your notes into vectors, or answering a question?
+2. A search by meaning returns the *closest* lines, even when nothing is relevant. What does that
+   do to the `not_in_notes` task ("my sister's phone number")?
+3. You have 3 note files and the agent searches them 50 times a day. Which costs more: preparing
+   the notes for search, or the 50 searches?
 
 ### Learn
 
-**RAG** (retrieval-augmented generation) = before the model answers, **retrieve** the relevant
-text and put it in the context. Your `search_notes` already *is* retrieval; Part 8 showed its
-weakness: "dentist appointment" didn't match "Dentist on the 14th", and you fixed it with word
-matching. Word matching still misses "doctor visit".
+![Index once, query every time: the question and the notes become vectors from the same model, and the closest notes come back.](docs/diagrams/part-11-rag-index-query.png)
+*Index once, query every time: the question and the notes become vectors from the same model,
+and the closest notes come back.*
 
-An **embedding** is a list of numbers (a vector) that represents the *meaning* of a text. Texts
-with similar meaning get vectors that point in similar directions. The steps:
+**The problem.** Your `search_notes` matches words. The question "When is my doctor visit?" and
+the note "Dentist on the 14th at 09:00" share **no** word, so it finds nothing. Adding synonyms
+by hand never ends: doctor, dentist, appointment, checkup... You want a search that knows these
+mean nearly the same thing.
 
-1. **Index, once:** split the notes into chunks (here, one line each), embed each chunk, store the
-   vectors. Re-index when a note changes.
-2. **Query, every time:** embed the question, find the **top-k** closest vectors (cosine
-   similarity), return those chunks.
+**The idea: turn text into numbers that capture meaning.** An **embedding model** reads a text
+and returns a list of numbers, a **vector**. It was trained so that texts with similar meaning
+get similar vectors. Then "find the notes like this question" becomes math: compare vectors.
 
-```bash
-curl -s localhost:11434/api/embed -d '{"model": "nomic-embed-text", "input": ["doctor visit"]}'
-# -> {"embeddings": [[0.013, -0.042, ...]]}   one vector per input
+**A toy example.** Real vectors have hundreds of numbers that nobody can read. Pretend instead
+that each text gets just 3, and each number means something you can name:
+
+| Text | medical | scheduled | shopping |
+|---|---|---|---|
+| question: "doctor visit" | 0.9 | 0.6 | 0.0 |
+| "Dentist on the 14th at 09:00" | 0.8 | 0.7 | 0.0 |
+| "Dana's dentist is Dr. Levi" | 0.9 | 0.1 | 0.0 |
+| "Car service at the garage on Sunday" | 0.0 | 0.8 | 0.1 |
+| "Buy milk and coffee" | 0.0 | 0.1 | 0.9 |
+
+(The numbers are made up to show the idea. A real model's dimensions don't have names.)
+
+**Comparing two vectors: cosine similarity.** Treat each vector as an arrow. Cosine similarity
+asks how much two arrows **point the same way**: 1 means the same direction (same meaning),
+about 0 means unrelated. It ignores the arrows' lengths, so a short text and a long one about
+the same thing still match. The calculation, for the question and the dentist line:
+
+```
+multiply matching numbers and add:  0.9*0.8 + 0.6*0.7 + 0.0*0.0   = 1.14
+length of each arrow:               sqrt(0.9² + 0.6²) = 1.08,  sqrt(0.8² + 0.7²) = 1.06
+cosine = 1.14 / (1.08 * 1.06)                                     = 0.99
 ```
 
-Use a **dedicated embedding model** (`ollama pull nomic-embed-text`). Your chat model won't do it:
-asked for embeddings, this Ollama answered "This server does not support embeddings".
+Do the same for every note line, then sort:
 
-**Where the vectors live:** a few thousand chunks fit in memory (a Python list, cosine with
-NumPy). Beyond that, a **vector store**: Chroma (local), or **pgvector** (Postgres; on AWS: RDS or
-Aurora). Same idea, plus an index that finds neighbors without comparing every vector.
+| Note line | Cosine with "doctor visit" | Shared words |
+|---|---|---|
+| "Dentist on the 14th at 09:00" | **0.99** | none |
+| "Dana's dentist is Dr. Levi" | **0.89** | none |
+| "Car service at the garage on Sunday" | 0.55 | none |
+| "Buy milk and coffee" | 0.06 | none |
 
-**The trade-offs to measure, not assume:**
-- **Wrong but similar:** vectors return the *closest* lines even when none is relevant. Use a
-  similarity **threshold**, and expect new failure modes.
-- **Exact terms:** keywords win on names, IDs and numbers ("order 123"). Many systems use
-  **hybrid search**: both, then merge.
-- **Cost:** embedding the notes is paid once (at index time); each question costs one small
-  embedding call.
+Three things to see in this table:
+
+1. **It found the dentist with zero shared words.** That's the whole point.
+2. **Second place is a trap.** Dana's dentist is *about* dentists, so it scores high, but it's
+   not the user's appointment. Search by meaning finds what's *similar*, not what's *right*.
+   Here the model still has to read the lines and pick.
+3. **It always returns something.** Even milk gets a score. Ask about "my sister's phone
+   number" and the closest line still comes back, though nothing is relevant.
+
+**Two knobs decide what comes back:**
+- **top-k:** return at most k lines (say 3). Keeps the context small.
+- **threshold:** drop lines that score below a minimum. Without one, "not found" can never
+  happen (point 3). A threshold of 0.7 here keeps the dentist and drops the car and the milk.
+  It does **not** remove the trap (0.89): a threshold fixes "nothing relevant", not "similar
+  but wrong".
+
+On real vectors, scores don't spread neatly from 0 to 1. With `nomic-embed-text`, unrelated
+lines may still score 0.4 or more. So the threshold is a number you **measure** on your own
+notes, not one you copy.
+
+**RAG** (retrieval-augmented generation) is the name for this whole pattern: before the model
+answers, **retrieve** the relevant text and put it in its context. Your `search_notes` was
+already retrieval; this part changes *how* it retrieves.
+
+**Two phases** (the diagram above):
+1. **Index, once:** split the notes into chunks (here, one line each), embed every chunk, keep
+   `(line, vector)` pairs. Redo it when a note changes.
+2. **Query, every search:** embed the question with the **same model**, compute its cosine with
+   every stored vector, keep the top-k above the threshold, return them as `file: line`.
+
+**Getting a real vector from Ollama:**
+
+```bash
+ollama pull nomic-embed-text
+curl -s localhost:11434/api/embed -d '{"model": "nomic-embed-text", "input": ["doctor visit"]}'
+```
+
+The answer is `{"embeddings": [[...]]}`: one vector per input, 768 numbers each. You need a
+**dedicated embedding model**: asked for embeddings, your chat model answers "This server does
+not support embeddings".
+
+**Keywords still win sometimes.** On exact terms (names, IDs, numbers like "order 123"), word
+matching is precise, while vectors may rank "order 132" just as close. That's why many systems
+run **hybrid search**: both, then merge the results.
+
+**At scale.** Your notes are a few dozen lines: a Python list and a loop are enough. Comparing
+the question with every vector gets slow at millions of chunks. That's what a **vector store**
+adds: storage plus an index that finds the nearest vectors without checking all of them. Chroma
+runs locally; **pgvector** adds it to Postgres (on AWS: RDS or Aurora).
 
 ### Build
 
-1. `shared/vector_search.py`: embed the notes (one line per chunk) through Ollama's `/api/embed`,
-   keep the vectors in memory, return the top-k lines above a threshold, in the same `file: line`
-   format as `search_notes`.
+1. `shared/vector_search.py`: at startup, embed every note line through `/api/embed` and keep
+   the vectors in memory. On each search, embed the query and return the top-k lines above a
+   threshold, in the same `file: line` format as `search_notes`.
 2. A `--search=vector` option in `evals/run.py`, so the **same** tasks run on both searches.
 3. New notes and tasks where the two should differ: a synonym ("doctor visit"), a paraphrase,
-   and a wrong-but-similar trap (another person's dentist).
-4. Run both, and fill in a table: per task, keyword vs. vector.
+   and the trap ("Dana's dentist is Dr. Levi").
+4. Print the scores for a few questions, and choose the threshold from them.
+5. Run the eval with both searches, and fill in a table: per task, keyword vs. vector.
 
 ### Done when
 
 - You can name one task where vector search wins, one where keywords win, and why.
-- Your threshold choice is a number you measured, not a guess.
+- Your threshold is a number you measured, and you can show the scores you chose it from.
+
+<details>
+<summary>Check your predictions</summary>
+
+1. Keyword search: no, the two share no word. Search by meaning: yes, "doctor visit" and
+   "dentist" have close vectors.
+2. Without a threshold, the closest line comes back as if it were an answer, and the model may
+   use it. The threshold is what makes "not found" possible again.
+3. The searches. Indexing embeds each line once (a few dozen short calls). Each search embeds
+   one question, and then the chat model reads the results: that chat call costs far more than
+   any embedding.
+
+</details>
 
 ### What frameworks do for you here
 
