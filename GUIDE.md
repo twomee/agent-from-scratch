@@ -877,9 +877,9 @@ keywords, and when it doesn't.
 
 ### Learn
 
-![Index once, query every time: the question and the notes become vectors from the same model, and the closest notes come back.](docs/diagrams/part-11-rag-index-query.png)
-*Index once, query every time: the question and the notes become vectors from the same model,
-and the closest notes come back.*
+![The full RAG flow: two stores filled at index time, two searches merged by rank at query time, and the merged lines read by the chat model.](docs/diagrams/part-11-rag-full-flow.png)
+*The full RAG flow: two stores filled at index time, two searches merged by rank at query time,
+and the merged lines read by the chat model.*
 
 **The problem:** "When is my doctor visit?" and "Dentist on the 14th" share **no** word, so
 keyword search finds nothing. Adding synonyms by hand never ends.
@@ -937,12 +937,8 @@ gets a score (3); a threshold of 0.7 drops the car and the milk but keeps the tr
 
 #### The full flow: storage and hybrid search
 
-![The full RAG flow: two stores filled at index time, two searches merged by rank at query time, and the merged lines read by the chat model.](docs/diagrams/part-11-rag-full-flow.png)
-*The full RAG flow: two stores filled at index time, two searches merged by rank at query time,
-and the merged lines read by the chat model.*
-
-What you build in this part is the minimum: vectors in a Python list, vector search only. Real
-systems add two things.
+The diagram at the top of this part shows the whole flow. What you build is the minimum:
+vectors in a Python list, vector search only. Real systems add two things.
 
 **1. A vector store: where the vectors live when a list isn't enough.**
 
