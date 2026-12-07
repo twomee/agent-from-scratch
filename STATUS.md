@@ -1,6 +1,6 @@
 # STATUS
 
-_Updated 2026-12-05 (end of session)._
+_Updated 2026-12-07._
 
 ## Where it stands
 
@@ -9,6 +9,10 @@ _Updated 2026-12-05 (end of session)._
 - **Roadmap steps 1-7: done** (the agent, tracing, evals, failure analysis, LangGraph, MCP).
 - **The docs are complete, and every lab was re-run end to end** (2026-12-05): all commands
   work, and the results match within the model's variance.
+- **Part 11 (RAG): built, not yet measured** (2026-12-07, PR #24). Vector `search_notes` behind
+  `--search=vector`, 3 new tasks (synonym, paraphrase, trap), a scores script for the threshold
+  and recall@3, and an ask script that shows both searches on one question. The eval now has
+  13 tasks, so the numbers below (10 tasks) are no longer a baseline.
 
 | Step | What | Result |
 |---|---|---|
@@ -27,7 +31,7 @@ _Updated 2026-12-05 (end of session)._
 | `GUIDE.md` | the why, part by part; each part links to its lab and its code |
 | `RUNBOOK.md` | one lab per part: predict, run (full commands), look at, what we got |
 | `CODE_TOUR.md` | the real lines behind each principle (tested: excerpts can't go stale) |
-| `DECISIONS.md` | 19 decisions: since X, chose Y, cost Z |
+| `DECISIONS.md` | 23 decisions: since X, chose Y, cost Z |
 | `docs/part-summaries.pdf` | one card per part, built by `scripts/make_memory_map.py` |
 
 ## Latest numbers (k=5, 10 tasks; ranges across runs)
@@ -44,12 +48,10 @@ The task that stays unreliable: `trip` skips `calculate` in 1-4 of 5 runs, whate
 
 ## Next
 
-1. **RAG: a vector store for `search_notes`. Start here** (decided 2026-12-06: before step 8).
-   Build a semantic `search_notes` (embeddings + similarity search) next to the keyword one, and
-   compare them on the same eval. Add notes and tasks where they should differ: synonyms
-   ("doctor visit" for the dentist note), paraphrases, and wrong-but-similar lines. First
-   decisions to make: the embedding model (e.g. `nomic-embed-text` on Ollama) and where vectors
-   live (in memory, Chroma, or pgvector). Same working mode: decide and predict first. ~4-6 h.
+1. **Part 11: run the lab** (`RUNBOOK.md`, Part 11): pull `nomic-embed-text`, run the scores,
+   choose `VECTOR_THRESHOLD`, then run the eval with both searches. Record recall@3, the
+   threshold and why, and the per-task table in the lab's "What we got" and here. Optional:
+   hybrid search (RRF), and an honest tool description for vector search (decision 23).
 2. **LLM-as-judge, calibrated.** A judge prompt as a grader for fuzzy criteria (helpful? honest
    about missing data?). Hand-label ~20 answers, then measure how often the judge agrees with
    you before trusting it. ~4-6 h.

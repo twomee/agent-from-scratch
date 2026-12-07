@@ -20,6 +20,7 @@ Each lab has the same shape:
 ```bash
 cd ~/Documents/agent-from-scratch
 ollama pull qwen3.5:9b                      # the model, about 6.5 GB
+ollama pull nomic-embed-text                # the embedding model for Part 11, about 270 MB
 uv sync                                     # the project and dev tools
 uv run pre-commit install                   # lint + secret scan before every commit
 cp .env.example .env
@@ -33,6 +34,8 @@ MODEL=qwen3.5:9b
 LLM_TIMEOUT_SECONDS=120
 MCP_URL=http://127.0.0.1:8765/mcp
 MCP_TOKEN=<generated, see below>
+EMBED_MODEL=nomic-embed-text
+VECTOR_THRESHOLD=<measured in the Part 11 lab>
 ```
 
 ```bash
@@ -233,11 +236,11 @@ uv run --env-file .env python experiments/trace_runs.py --content
 ### Part 8: Evals
 
 **Goal:** measure reliability over k runs, find the biggest failure category, fix it, re-measure.
-**Predict:** the overall pass rate, the least reliable task, and how many of the 10 tasks pass
-all 5 runs.
+**Predict:** the overall pass rate, the least reliable task, and how many of the tasks pass
+all 5 runs. (There were 10 tasks in Part 8; Part 11 added 3 more, so you'll see 13.)
 
 ```bash
-uv run --env-file .env python evals/run.py                      # 10 tasks x 5 runs (a few minutes)
+uv run --env-file .env python evals/run.py                      # 13 tasks x 5 runs (a few minutes)
 ```
 
 **Look at:** the `pass^k` column (1.00 = passed every run), and the failed runs at the bottom,
@@ -247,7 +250,7 @@ each with its trace path. Open one:
 uv run python experiments/show_trace.py traces/evals/<dir>/<task>-<run>.jsonl
 ```
 
-**What we got (current code):** 94–96% of runs, 8–9/10 tasks passing every run. `trip`
+**What we got (with the first 10 tasks):** 94–96% of runs, 8–9/10 tasks passing every run. `trip`
 sometimes skips `calculate`, and `not_in_notes` occasionally phrases "not found" in a way the
 grader rejects.
 
@@ -372,6 +375,58 @@ call; in the table, the tasks that use `search_notes`.
 requests grew ~15–30 tokens (the SDK's schema). Failures were only in tasks that don't use MCP.
 
 Stop the server with Ctrl+C in terminal 1.
+
+### Part 11: RAG: search by meaning, not by words
+
+**Goal:** see the real scores, choose the threshold from them, watch one question go through
+both searches, then measure keyword vs. vector on the same tasks.
+**Predict:** keyword vs. vector recall@3; whether a right answer scores near 0.99 like the toy
+table, or much lower; and which of the 3 new tasks keyword search fails.
+
+**1. The scores** (no chat model; a few seconds):
+
+```bash
+ollama pull nomic-embed-text
+uv run --env-file .env python experiments/vector_scores.py
+```
+
+**Look at:** the `<= answer` line in each block, and its score; where the trap line `Dana's
+dentist` lands for `doctor_visit`; the two numbers at the bottom. **Choose the threshold**
+between "the best score for not_in_notes" and "the lowest score of an answer line", and put it
+in `.env`:
+
+```bash
+VECTOR_THRESHOLD=<your number>
+```
+
+If the two numbers overlap (not_in_notes scores higher than some answer), no threshold works
+for every question. Write down which side you chose to fail on, and why.
+
+**2. One question, both searches** (the model writes the query; read it):
+
+```bash
+uv run --env-file .env python experiments/rag_ask.py "When is my doctor visit?"
+uv run --env-file .env python experiments/rag_ask.py "When does my vehicle get repaired?"
+uv run --env-file .env python experiments/rag_ask.py "Who is Dana's dentist?"
+```
+
+**Look at:** the query the model sent (it's often not your question), the lines each search
+returned (that's what goes into the context), and whether the answer used the right line.
+
+**3. The eval, both searches** (a few minutes each):
+
+```bash
+uv run --env-file .env python evals/run.py 5                    # keyword
+uv run --env-file .env python evals/run.py 5 --search=vector    # vector
+```
+
+**Look at:** the notes tasks side by side (`dentist`, `standup`, `hotel`, `trip`,
+`not_in_notes`, and the new `doctor_visit`, `car_repair`, `dana_dentist`). For a failed run,
+open its trace and read the `search_notes` arguments and result: did the search miss the line,
+or did the model misuse it?
+
+**What we got:** _not run yet. Fill in after your first run: recall@3 for both, the threshold
+you chose and why, and the per-task table._
 
 ### The memory map and the diagrams
 

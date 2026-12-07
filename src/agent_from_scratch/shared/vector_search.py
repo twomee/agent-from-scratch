@@ -158,6 +158,10 @@ class VectorIndex:
         self._query_prefix = query_prefix
         self._files: dict[str, _IndexedFile] = {}
 
+    @property
+    def threshold(self) -> float:
+        return self._threshold
+
     def refresh(self) -> None:
         """Re-embed only new or changed files; forget deleted ones."""
         present = {path.name: path for path in sorted(self._notes_dir.glob("*.md"))}
@@ -204,3 +208,20 @@ def as_search_notes(index: VectorIndex, keyword_tool: Tool) -> Tool:
     the other changes one thing only: how the lines are found.
     """
     return Tool(lambda query: index.search(query), keyword_tool.schema)
+
+
+def vector_index_from_env(notes_dir: Path, base_url: str, timeout_seconds: float) -> VectorIndex:
+    """The index the eval and the experiments use: settings from the environment, notes
+    embedded NOW, so a missing model or setting fails before the first question, not as a tool
+    error inside every run. Raises VectorSettingError or EmbeddingError."""
+    settings = VectorSettings.from_env()
+    document_prefix, query_prefix = settings.prefixes()
+    index = VectorIndex(
+        notes_dir,
+        ollama_embedder(base_url, settings.embed_model, timeout_seconds),
+        threshold=settings.threshold,
+        document_prefix=document_prefix,
+        query_prefix=query_prefix,
+    )
+    index.refresh()
+    return index

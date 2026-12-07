@@ -29,9 +29,8 @@ from agent_from_scratch.shared.vector_search import (
     EmbeddingError,
     VectorIndex,
     VectorSettingError,
-    VectorSettings,
     as_search_notes,
-    ollama_embedder,
+    vector_index_from_env,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -144,22 +143,11 @@ def _main(stack: ExitStack) -> None:
 
 
 def _vector_index(settings: LLMSettings) -> VectorIndex:
-    """Build the index and embed the notes now, so a missing model or a missing setting stops
-    the run before the first task, not as a tool error inside every run."""
     try:
-        vector = VectorSettings.from_env()
-        document_prefix, query_prefix = vector.prefixes()
-        index = VectorIndex(
-            ROOT / "notes",
-            ollama_embedder(settings.base_url, vector.embed_model, settings.timeout_seconds),
-            threshold=vector.threshold,
-            document_prefix=document_prefix,
-            query_prefix=query_prefix,
-        )
-        index.refresh()
+        index = vector_index_from_env(ROOT / "notes", settings.base_url, settings.timeout_seconds)
     except (VectorSettingError, EmbeddingError) as error:
         sys.exit(f"--search=vector: {error}")
-    print(f"vector search: model={vector.embed_model} threshold={vector.threshold}")
+    print(f"vector search: model={os.environ['EMBED_MODEL']} threshold={index.threshold}")
     return index
 
 

@@ -263,3 +263,12 @@ def test_as_search_notes_keeps_the_schema_and_searches_by_meaning(notes):
     assert tool.schema == keyword_tool.schema  # the model can't tell which search it got
     assert keyword_tool.fn(query="doctor visit").startswith("no notes")  # no shared word
     assert tool.fn(query="doctor visit") == "home.md: - Dentist on the 14th at 09:00."
+
+
+def test_index_from_env_fails_on_settings_before_any_embedding(monkeypatch, notes):
+    from agent_from_scratch.shared.vector_search import vector_index_from_env
+
+    monkeypatch.setenv("EMBED_MODEL", "nomic-embed-text")
+    monkeypatch.delenv("VECTOR_THRESHOLD", raising=False)
+    with pytest.raises(VectorSettingError, match="VECTOR_THRESHOLD"):
+        vector_index_from_env(notes, "http://unreachable:1", 1)

@@ -47,3 +47,36 @@ def test_the_script_needs_an_embedding_model(monkeypatch):
     monkeypatch.delenv("EMBED_MODEL", raising=False)
     with pytest.raises(SystemExit, match="EMBED_MODEL"):
         load_script().main()
+
+
+def test_rag_ask_runs_both_searches_and_prints_what_the_tool_returned(monkeypatch, capsys):
+    from agent_from_scratch.shared.result import AgentResult, ToolCallRecord
+
+    spec = importlib.util.spec_from_file_location("rag_ask", SCRIPT.parent / "rag_ask.py")
+    rag_ask = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rag_ask)
+    monkeypatch.setenv("OLLAMA_URL", "http://ollama:11434")
+    monkeypatch.setenv("MODEL", "chat-model")
+    monkeypatch.setattr("sys.argv", ["rag_ask.py", "When is my doctor visit?"])
+
+    class FakeIndex:
+        threshold = 0.5
+
+        def search(self, query):
+            return "home.md: - Dentist on the 14th at 09:00."
+
+    monkeypatch.setattr(rag_ask, "vector_index_from_env", lambda *a: FakeIndex())
+
+    def fake_run_agent(question, llm, tools):
+        result = tools["search_notes"].fn(query="doctor visit")
+        call = ToolCallRecord("search_notes", {"query": "doctor visit"}, result)
+        return AgentResult("On the 14th.", "answered", 2, tool_calls=[call])
+
+    monkeypatch.setattr(rag_ask, "run_agent", fake_run_agent)
+
+    rag_ask.main()
+
+    out = capsys.readouterr().out
+    keyword, vector = out.split("=== keyword search")[1].split("=== vector search")
+    assert "no notes match" in keyword  # no shared word
+    assert "Dentist on the 14th" in vector

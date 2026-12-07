@@ -861,7 +861,7 @@ go back a part.
 
 ## Part 11: RAG: search by meaning, not by words
 
-> Not built yet. When it is, this part gets its RUNBOOK lab and CODE_TOUR section, like the others.
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-11-rag-search-by-meaning-not-by-words) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-11-rag-search-by-meaning-not-by-words)
 
 **Goal:** a `search_notes` that finds notes by **meaning**, and an eval that shows when that beats
 keywords, and when it doesn't.
