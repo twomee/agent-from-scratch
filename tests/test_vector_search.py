@@ -7,10 +7,15 @@ import os
 import httpx
 import pytest
 
-from agent_from_scratch.shared.tools import InvalidQueryError
+from agent_from_scratch.shared.tools import InvalidQueryError, build_registry
 from agent_from_scratch.shared.vector_search import (
+    NOMIC_DOCUMENT_PREFIX,
+    NOMIC_QUERY_PREFIX,
     EmbeddingError,
     VectorIndex,
+    VectorSettingError,
+    VectorSettings,
+    as_search_notes,
     cosine,
     ollama_embedder,
 )
@@ -214,3 +219,47 @@ def test_embedder_connection_failure_is_an_embedding_error():
 
     with pytest.raises(EmbeddingError, match="cannot get embeddings"):
         embed(["a"])
+
+
+# ---------------------------------------------------------------- settings
+@pytest.fixture
+def env(monkeypatch):
+    monkeypatch.setenv("EMBED_MODEL", "nomic-embed-text")
+    monkeypatch.setenv("VECTOR_THRESHOLD", "0.6")
+    return monkeypatch
+
+
+def test_settings_read_model_and_threshold(env):
+    assert VectorSettings.from_env() == VectorSettings("nomic-embed-text", 0.6)
+
+
+@pytest.mark.parametrize("name", ["EMBED_MODEL", "VECTOR_THRESHOLD"])
+def test_settings_fail_loudly_when_a_variable_is_missing(env, name):
+    env.delenv(name)
+    with pytest.raises(VectorSettingError, match=name):
+        VectorSettings.from_env()
+
+
+@pytest.mark.parametrize(("raw", "problem"), [("high", "a number"), ("1.5", "between -1 and 1")])
+def test_settings_refuse_a_threshold_no_cosine_can_meet(env, raw, problem):
+    env.setenv("VECTOR_THRESHOLD", raw)
+    with pytest.raises(VectorSettingError, match=problem):
+        VectorSettings.from_env()
+
+
+def test_only_nomic_gets_the_task_prefixes():
+    assert VectorSettings("nomic-embed-text:latest", 0.6).prefixes() == (
+        NOMIC_DOCUMENT_PREFIX,
+        NOMIC_QUERY_PREFIX,
+    )
+    assert VectorSettings("mxbai-embed-large", 0.6).prefixes() == ("", "")
+
+
+# ---------------------------------------------------------------- the tool swap
+def test_as_search_notes_keeps_the_schema_and_searches_by_meaning(notes):
+    keyword_tool = build_registry(notes)["search_notes"]
+    tool = as_search_notes(index(notes, FakeEmbedder(), top_k=1), keyword_tool)
+
+    assert tool.schema == keyword_tool.schema  # the model can't tell which search it got
+    assert keyword_tool.fn(query="doctor visit").startswith("no notes")  # no shared word
+    assert tool.fn(query="doctor visit") == "home.md: - Dentist on the 14th at 09:00."

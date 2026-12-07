@@ -5,6 +5,8 @@ Run (with OLLAMA_URL and MODEL set):
     uv run python evals/run.py 5 --think           # same tasks, thinking on
     uv run python evals/run.py 5 --agent=langgraph # the same tasks on the LangGraph agent
     uv run python evals/run.py 5 --mcp             # search_notes over MCP (start the server first)
+    uv run python evals/run.py 5 --search=vector   # search_notes by meaning (Part 11; needs
+                                                   # EMBED_MODEL and VECTOR_THRESHOLD)
 
 Traces (metadata + the grade) go to traces/evals/<timestamp>/. Read failed ones with
 experiments/show_trace.py <path>.
@@ -23,6 +25,14 @@ from agent_from_scratch.mcp_tools.client import McpToolbox
 from agent_from_scratch.shared.evals import load_tasks, run_task, summarize
 from agent_from_scratch.shared.tools import build_registry
 from agent_from_scratch.shared.trace import JsonlTracer
+from agent_from_scratch.shared.vector_search import (
+    EmbeddingError,
+    VectorIndex,
+    VectorSettingError,
+    VectorSettings,
+    as_search_notes,
+    ollama_embedder,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -55,11 +65,23 @@ def _main(stack: ExitStack) -> None:
         # Same name, same description: only WHERE search_notes runs changes.
         tools.update(stack.enter_context(McpToolbox(url, token)).tools())
 
+    search = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--search=")), "keyword")
+    if search == "vector":
+        if use_mcp:
+            sys.exit("--search=vector runs search_notes locally: don't combine it with --mcp")
+        tools["search_notes"] = as_search_notes(
+            _vector_index(settings), keyword_tool=tools["search_notes"]
+        )
+    elif search != "keyword":
+        sys.exit(f"unknown --search={search!r}: use keyword or vector")
+
     def manual_agent(user_input, tracer):
         return run_agent(user_input, llm, tools, tracer=tracer)
 
     which = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--agent=")), "manual")
     if which == "langgraph":
+        if search == "vector":
+            sys.exit("--search=vector works with the manual agent only")
         if use_mcp:
             sys.exit(
                 "--mcp works with the manual agent (LangGraph would use langchain-mcp-adapters)"
@@ -80,7 +102,7 @@ def _main(stack: ExitStack) -> None:
         ROOT
         / "traces"
         / "evals"
-        / f"{datetime.now():%Y%m%d-%H%M%S}-{which}{'-mcp' if use_mcp else ''}"
+        / f"{datetime.now():%Y%m%d-%H%M%S}-{which}{'-mcp' if use_mcp else ''}-{search}"
     )
 
     def tracer_for(task, run):
@@ -88,7 +110,7 @@ def _main(stack: ExitStack) -> None:
 
     print(
         f"agent={which} model={settings.model} think={think} k={k} tasks={len(tasks)} "
-        f"search_notes={'MCP ' + os.environ['MCP_URL'] if use_mcp else 'local'}"
+        f"search_notes={'MCP ' + os.environ['MCP_URL'] if use_mcp else 'local'} search={search}"
     )
     print(f"traces: {trace_dir.relative_to(ROOT)}\n")
     header = f"{'task':18} {'pass':>5} {'outcome':>7} {'traj':>5} {'pass^k':>6} {'pass@k':>6}"
@@ -119,6 +141,26 @@ def _main(stack: ExitStack) -> None:
         reasons = "; ".join(g.outcome_problems + g.trajectory_problems)
         print(f"  {g.task_id:18} {g.stop_reason:13} {reasons}")
         print(f"  {'':18} {Path(g.trace).relative_to(ROOT)}")
+
+
+def _vector_index(settings: LLMSettings) -> VectorIndex:
+    """Build the index and embed the notes now, so a missing model or a missing setting stops
+    the run before the first task, not as a tool error inside every run."""
+    try:
+        vector = VectorSettings.from_env()
+        document_prefix, query_prefix = vector.prefixes()
+        index = VectorIndex(
+            ROOT / "notes",
+            ollama_embedder(settings.base_url, vector.embed_model, settings.timeout_seconds),
+            threshold=vector.threshold,
+            document_prefix=document_prefix,
+            query_prefix=query_prefix,
+        )
+        index.refresh()
+    except (VectorSettingError, EmbeddingError) as error:
+        sys.exit(f"--search=vector: {error}")
+    print(f"vector search: model={vector.embed_model} threshold={vector.threshold}")
+    return index
 
 
 if __name__ == "__main__":

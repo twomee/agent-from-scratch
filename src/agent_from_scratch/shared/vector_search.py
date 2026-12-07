@@ -11,13 +11,14 @@ modification time changed, since notes change rarely.
 """
 
 import math
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
 
-from agent_from_scratch.shared.tools import MAX_RESULT_CHARS, InvalidQueryError
+from agent_from_scratch.shared.tools import MAX_RESULT_CHARS, InvalidQueryError, Tool
 
 # texts -> one vector per text, in the same order. Injected, so tests need no Ollama.
 EmbedFn = Callable[[list[str]], list[list[float]]]
@@ -28,6 +29,44 @@ NOMIC_DOCUMENT_PREFIX = "search_document: "
 NOMIC_QUERY_PREFIX = "search_query: "
 
 DEFAULT_TOP_K = 3
+
+
+class VectorSettingError(RuntimeError):
+    """EMBED_MODEL or VECTOR_THRESHOLD is missing or invalid."""
+
+
+@dataclass(frozen=True)
+class VectorSettings:
+    embed_model: str  # e.g. nomic-embed-text
+    threshold: float  # measured with experiments/vector_scores.py, never guessed
+
+    @classmethod
+    def from_env(cls) -> "VectorSettings":
+        """Read EMBED_MODEL and VECTOR_THRESHOLD. Both required, like MODEL: a wrong default
+        wouldn't crash, it would just return worse results, and nobody would notice."""
+        model = os.environ.get("EMBED_MODEL", "").strip()
+        if not model:
+            raise VectorSettingError("EMBED_MODEL environment variable is not set")
+        raw = os.environ.get("VECTOR_THRESHOLD", "").strip()
+        if not raw:
+            raise VectorSettingError(
+                "VECTOR_THRESHOLD environment variable is not set: measure it with "
+                "experiments/vector_scores.py"
+            )
+        try:
+            threshold = float(raw)
+        except ValueError:
+            raise VectorSettingError(f"VECTOR_THRESHOLD must be a number, got {raw!r}") from None
+        if not -1.0 <= threshold <= 1.0:
+            # A cosine is always between -1 and 1: outside that, nothing (or everything) passes.
+            raise VectorSettingError(f"VECTOR_THRESHOLD must be between -1 and 1, got {raw!r}")
+        return cls(embed_model=model, threshold=threshold)
+
+    def prefixes(self) -> tuple[str, str]:
+        """(document_prefix, query_prefix) for this model. Only nomic-embed-text uses them."""
+        if self.embed_model.split(":")[0] == "nomic-embed-text":
+            return NOMIC_DOCUMENT_PREFIX, NOMIC_QUERY_PREFIX
+        return "", ""
 
 
 class EmbeddingError(RuntimeError):
@@ -156,3 +195,12 @@ class VectorIndex:
         return "\n".join(f"{hit.file}: {hit.line}" for hit in kept[: self._top_k])[
             :MAX_RESULT_CHARS
         ]
+
+
+def as_search_notes(index: VectorIndex, keyword_tool: Tool) -> Tool:
+    """The vector search behind the name search_notes, with the keyword tool's exact schema.
+
+    The model sees the same name, description and parameters, so an eval that swaps one for
+    the other changes one thing only: how the lines are found.
+    """
+    return Tool(lambda query: index.search(query), keyword_tool.schema)
