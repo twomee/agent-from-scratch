@@ -425,8 +425,26 @@ uv run --env-file .env python evals/run.py 5 --search=vector    # vector
 open its trace and read the `search_notes` arguments and result: did the search miss the line,
 or did the model misuse it?
 
-**What we got:** _not run yet. Fill in after your first run: recall@3 for both, the threshold
-you chose and why, and the per-task table._
+**What we got** (2026-12-07, `qwen3.5:9b`, `nomic-embed-text`, k=5, 13 tasks):
+
+| Run | `doctor_visit` | `car_repair` | `dana_dentist` | Overall |
+|---|---|---|---|---|
+| keyword | 0/5: nothing found | 0/5 | 5/5 | 80% (52/65) |
+| vector, threshold 0.58 | 0/5: only the trap came back | 5/5 | 5/5 | 89% (58/65) |
+| vector, threshold 0.49 | **5/5** | **5/5** | 5/5 | **94% (61/65)** |
+
+- **recall@3:** keyword 71%, vector 100%.
+- **Real scores are squeezed:** everything fell between ~0.25 and ~0.85, not 0.06 to 0.99 like
+  the toy table. The gap between "worst right answer" and "best line for not_in_notes" was
+  narrow: 0.453 to 0.527.
+- **The 0.58 mistake:** it was measured on the user's full questions. The model searches with
+  short queries (`"doctor visit"`), which score lower, so the right line fell under 0.58 and
+  only the trap reached the model: it answered "Dr. Levi" 4 times in 5. Measured again on the
+  queries the model really sends (read from the traces), the gap gave 0.49.
+- **The trap still ranks first** for `"doctor visit"` (0.604 vs. 0.527), but the model picks
+  the right line when both reach it: 5/5.
+- **No regressions:** every old task kept its score. `trip` still skips `calculate` (1-3/5), a
+  model problem the search can't fix.
 
 ### The memory map and the diagrams
 
