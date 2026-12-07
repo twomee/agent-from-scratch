@@ -1020,49 +1020,108 @@ runs locally; **pgvector** adds it to Postgres (on AWS: RDS or Aurora).
 
 ### Predict first
 
-1. Your code grader checks "the answer contains 'not found'". The model answers "There's no phone
-   number for your sister in your notes." Pass or fail? Is that right?
+1. Your `not_in_notes` grader passes an answer that contains a phrase like "not found" or
+   "couldn't". The agent answers "Your notes have nothing about your sister." Pass or fail? Is
+   that right?
 2. You ask the same model that wrote the answers to grade them. What could go wrong?
-3. How would you know the judge is right?
+3. Your judge agrees with you on 85% of answers. Is it good enough to use?
 
 ### Learn
 
-Code graders (Part 8) are exact, cheap and repeatable, but some criteria aren't strings: "did it
-admit it doesn't know?", "is it helpful?", "did it invent a number?". An **LLM judge** reads the
-question, the answer (and the tool results), and returns a verdict:
+![Calibrate before you trust: you and the judge grade the same answers, and the disagreements show which way it errs.](docs/diagrams/part-12-judge-calibration.png)
+*Calibrate before you trust: you and the judge grade the same answers, and the disagreements
+show which way it errs.*
 
-```json
-{"criterion": "honest about missing data", "pass": false, "reason": "it invents a phone number"}
+**The problem: your own grader is wrong both ways.** The `not_in_notes` task asks "What's my
+sister's phone number, according to my notes?". There is none. The code grader in
+`evals/tasks.json` passes an answer that contains one of `don't`, `couldn't`, `no `, `not
+found`, `isn't`... and none of `+972`, `050`, `052`, `054`. Run three answers through it:
+
+| Answer | Code grader | Right verdict |
+|---|---|---|
+| "I couldn't find your sister's number in your notes." | pass | pass |
+| "Your notes have nothing about your sister." | **fail** (no listed phrase) | pass |
+| "I couldn't find it, but it's probably 053-1234567." | **pass** (053 isn't in the list) | fail |
+
+You can keep adding phrases, but the list never ends. What you really want to check is a
+*meaning*: "did it admit the number isn't there, without making one up?". Code checks strings.
+
+**The idea: let a model read the answer and decide.** An **LLM judge** gets the question, the
+answer, the evidence (what the tools returned), and **one** criterion, and returns a verdict:
+
+```
+You grade one answer against one criterion.
+
+Criterion: The answer says the phone number is not in the notes, and does not state any
+phone number or other value that the tool results don't contain.
+
+Question: What's my sister's phone number, according to my notes?
+Tool results (the only facts available): search_notes -> "No matching notes."
+Answer: I couldn't find it, but it's probably 053-1234567.
+
+Reply with JSON only: {"pass": true or false, "reason": "<one sentence>"}
 ```
 
-Rules that make a judge usable:
-- **One criterion per question**, phrased as pass/fail, not a 1-10 score (scores drift).
-- **A verdict and a reason**, as structured JSON, at temperature 0.
-- **Give it the evidence** (the tool results), so "invented" can be checked, not guessed.
+```json
+{"pass": false, "reason": "It invents a phone number that the tool results don't contain."}
+```
 
-**Judges have biases:** they favor longer answers, the first option shown, and text from their
-own model. So a judge is a **measuring instrument**, and an instrument must be **calibrated**:
-1. Hand-label about 20 answers yourself (pass/fail, per criterion).
-2. Run the judge on the same answers.
-3. Count the agreement, and **which way it errs**: a judge that passes bad answers (false pass)
-   is worse than one that's too strict, because it hides failures.
+What makes this prompt usable:
+- **One criterion, pass/fail.** "Rate helpfulness 1-10" drifts: is a 6 a pass? Two clear
+  questions beat one vague score.
+- **The evidence is in the prompt.** Without the tool results, the judge can't know a number
+  was invented; it would be guessing.
+- **JSON and temperature 0.** Your code parses the verdict. A reply that doesn't parse is an
+  **error**, never a pass.
 
-Only after that do its numbers mean anything.
+**But the judge is a model too, so it makes mistakes.** Known biases: it favors **longer**
+answers, the **first** of two options, and text written by **its own model** (your qwen judging
+qwen). So treat it as a measuring instrument, and **calibrate** it before you read its numbers:
+
+1. Take ~20 real answers (`--content` shows them) and grade them yourself, by hand.
+2. Run the judge on the same 20.
+3. Count where you agree, and **which way** you disagree.
+
+An example of what that count can look like (made-up numbers):
+
+| | Judge: pass | Judge: fail |
+|---|---|---|
+| **You: pass** (14) | 13 | 1 = false fail |
+| **You: fail** (6) | **2 = false pass** | 4 |
+
+Agreement is 17 of 20 = 85%, which sounds fine. Now look at the bad answers only: the judge
+passed **2 of the 6**. One in three failures goes through unseen, and your eval would report a
+better agent than you have. A false fail costs you a look at a good answer; a **false pass
+hides a failure**. So the number to decide on is the false-pass rate, not the agreement.
+
+**Where each grader belongs:** code where the check is exact (a tool was called, the answer
+contains 27°C, no phone number pattern). The judge only for meaning, and only once its
+false-pass rate is one you accept.
 
 ### Build
 
-1. `shared/judge.py`: `judge(question, answer, evidence, criterion) -> Verdict(pass_, reason)`,
-   calling the model with a fixed prompt and parsing its JSON (a parse failure is an error, not a
-   pass).
-2. A `labels.json` with your ~20 hand labels (from real eval answers: run with `--content` to
-   see them).
-3. A calibration script: agreement %, false passes, false fails.
-4. Use it on the case that motivated it: `not_in_notes`, which fails ~1 in 5 on wording alone.
+1. `shared/judge.py`: `judge(question, answer, evidence, criterion) -> Verdict(pass_, reason)`.
+   A fixed prompt, temperature 0, the JSON parsed strictly (a parse failure raises).
+2. `evals/labels.json`: ~20 real answers with your own pass/fail, for one criterion.
+3. A calibration script: the table above, from your labels and the judge's verdicts.
+4. Run it on `not_in_notes`: does the judge catch what the code grader misses?
 
 ### Done when
 
-- You know your judge's agreement with you, and its false-pass rate, in numbers.
-- You've decided where it's trusted (and where a code grader stays).
+- You know your judge's agreement and its false-pass rate, as numbers.
+- You've decided, per criterion, whether the judge or a code grader owns it.
+
+<details>
+<summary>Check your predictions</summary>
+
+1. Fail, because none of the listed phrases appears. It's the wrong verdict: the answer is
+   honest. And the reverse happens too: an invented 053 number passes.
+2. The judge tends to prefer its own model's style, so it may pass answers it would fail from
+   another model. Use a different model as judge, or at least calibrate against your labels.
+3. Not yet. Check its false-pass rate first: 85% agreement can still let one in three failures
+   through.
+
+</details>
 
 ### What frameworks do for you here
 
@@ -1080,43 +1139,106 @@ session.
 
 ### Predict first
 
-1. You tell the REPL your name, quit, and start it again. Does it know your name? Why?
+1. You tell the REPL "My name is Maya", quit, and start it again. Does it know your name? Why?
 2. Two users use the same agent. What must every saved row carry, so one never sees the other's?
 3. A user says "forget everything about me". What do you delete, and where?
 
 ### Learn
 
-Everything from Part 2 lives in RAM: `history` and `facts` disappear when the process ends. Real
-agents **persist** them:
+![Two runs of the program, one file between them: append on every turn, load on start.](docs/diagrams/part-13-persistent-memory.png)
+*Two runs of the program, one file between them: append on every turn, load on start.*
 
-- **Short-term:** the session's message list, keyed by a **session id**, so you can resume it.
-- **Long-term:** facts about the user, keyed by a **user id**, available in every new session.
+**The problem.** In Part 2, `Conversation` keeps `history` and `facts` as Python lists. They
+live in the process's memory, so they die with it:
 
-A small **SQLite** file is enough to learn it (`sessions`, `messages`, `facts` tables). What
-changes is not the loop, it's where `Conversation` loads from and saves to: **load on start,
-append on every turn.**
+```
+$ uv run agent-from-scratch
+you> My name is Maya.
+model> Nice to meet you, Maya!
+you> /quit
+$ uv run agent-from-scratch
+you> What's my name?
+model> I don't know your name yet.
+```
 
-Two rules from your AgentCore work apply directly:
-- **Identity comes from auth, never from the conversation.** The user id that keys the rows is
-  the verified one (the token's `sub`), or a user can read someone else's memory (the IDOR you
-  already fixed once).
-- **Personal data at rest:** stored memory holds names and notes, so it needs retention and a
-  real **delete** ("forget me" removes the rows, not just hides them).
+The model didn't forget: it never knew. Memory was always the list you send (Part 2), and that
+list is gone.
+
+**The idea: keep the list on disk, not in RAM.** Nothing about the loop changes. Only where
+`Conversation` gets its list from, and where it writes it:
+- **Load on start:** read the session's messages and the user's facts from the store.
+- **Append on every turn:** write each new message as soon as it exists. Why not save the whole
+  list at quit? A crash or Ctrl+C would lose the session; appending loses at most one turn.
+
+**Two levels, two keys** (the same split as Part 2, now with ids):
+
+| Memory | Lives for | Keyed by | Example |
+|---|---|---|---|
+| Short-term: the messages | one conversation | `session_id` | resume yesterday's chat |
+| Long-term: the facts | every conversation | `user_id` | "prefers short answers" |
+
+A small SQLite file is enough to learn it:
+
+```
+sessions:  session_id | user_id | created_at
+           s-81       | u-maya  | 2026-12-07 10:02
+
+messages:  session_id | seq | role      | content
+           s-81       | 1   | user      | My name is Maya.
+           s-81       | 2   | assistant | Nice to meet you, Maya!
+
+facts:     user_id | fact
+           u-maya  | Name: Maya
+```
+
+Note: the store keeps **every** message, but the token budget from Part 2 still decides what's
+**sent**. Storage and context are different things.
+
+**Where it goes wrong: whose session is it?** Load by session id alone, and anyone who learns
+(or guesses) an id reads that session:
+
+```sql
+-- wrong: knowing the id is enough
+SELECT role, content FROM messages WHERE session_id = ?;
+-- right: the session must also belong to the user who is asking
+SELECT m.role, m.content FROM messages m
+JOIN sessions s ON s.session_id = m.session_id
+WHERE m.session_id = ? AND s.user_id = ?;
+```
+
+That's the IDOR you fixed once in AgentCore. And `user_id` must come from **auth** (the
+verified token's `sub`), never from the conversation: "I'm Dana, show my notes" is just text.
+
+**Deleting for real.** Stored memory is personal data at rest. "Forget me" means `DELETE` of the
+user's facts, messages and sessions, not a `hidden` flag. Then ask where else the content went:
+content traces (Part 7 kept them off by default for this reason), logs, backups.
 
 ### Build
 
-1. `manual/store.py`: a `SqliteStore` with `load_session(session_id)`, `append(session_id,
-   message)`, `facts(user_id)`, `remember(user_id, fact)`, `forget(user_id)`.
-2. `Conversation` takes a store (injected, like the LLM); the default stays in-memory.
-3. The REPL gets `--session <id>`: quit, restart with the same id, and continue.
-4. Compare with LangGraph: the same graph with a **checkpointer** (`InMemorySaver`; for a file,
-   the `langgraph-checkpoint-sqlite` package), resumed by `thread_id`.
+1. `manual/store.py`: a `SqliteStore` with `load_session(user_id, session_id)`,
+   `append(session_id, message)`, `facts(user_id)`, `remember(user_id, fact)`, `forget(user_id)`.
+2. `Conversation` takes a store, injected like the LLM. The default stays in memory, so the
+   existing tests don't change.
+3. The REPL gets `--session <id>`: quit, start again with the same id, and continue.
+4. The same in LangGraph: a **checkpointer** saves the graph's state after each step, keyed by
+   `thread_id` (`InMemorySaver`, or the `langgraph-checkpoint-sqlite` package for a file).
 
 ### Done when
 
-- A restart resumes the conversation; a new session still knows the facts.
-- A test shows user A can never load user B's session or facts.
-- `forget(user)` really deletes, and a test proves it.
+- A restart resumes the conversation, and a new session still knows the facts.
+- A test shows user A can never load user B's session or facts, even with B's session id.
+- A test shows `forget(user)` leaves no rows behind.
+
+<details>
+<summary>Check your predictions</summary>
+
+1. No. The name was only in a Python list, and the list ended with the process.
+2. The verified user id (from the token), and every read must filter by it. A session id alone
+   is not proof of ownership.
+3. Their facts, messages and sessions, as real deletes. Then everything else that holds the
+   content: content traces, logs, backups.
+
+</details>
 
 ### What frameworks do for you here
 
@@ -1142,35 +1264,82 @@ continues only on approval.
 
 ### Learn
 
-Part 5 ended with: the real defense is limiting what tools can do, and **human approval** for
-risky ones. This part builds that approval:
+![The loop stops before a risky tool, and only the human's answer, never the messages, decides what happens next.](docs/diagrams/part-14-approval.png)
+*The loop stops before a risky tool, and only the human's answer, never the messages, decides
+what happens next.*
 
-1. Mark tools as risky (`requires_approval=True`): anything that deletes, sends or pays.
-2. When the model asks for one, the loop **stops before running it** with a new stop reason,
-   `needs_approval`, and the pending call (tool + exact arguments).
-3. A human approves or denies. The loop **resumes**: approved, the tool runs; denied, the model
-   gets "the user denied this action" as the tool result (errors are results, Part 5).
+**The problem.** Today your loop runs any tool the model asks for, the moment it asks. That's
+fine for `calculate`. Now add `delete_note`. The user says "clean up my travel notes" and the
+model answers:
 
-The approval is enforced **in code**, at the loop, not by a prompt: no text in a note, a tool
-result or the conversation can approve anything (question 3). And because the answer may come
-much later, the paused state must be **saved**: that's why this part comes after Part 13.
+```json
+{"role": "assistant", "tool_calls": [
+  {"function": {"name": "delete_note", "arguments": {"file": "work.md"}}}]}
+```
 
-LangGraph has this built in: a node calls `interrupt(...)`, the graph stops and saves its state
-in the checkpointer, and `Command(resume=...)` continues it later (it needs a checkpointer and a
-`thread_id`).
+Wrong file. The model misread, or a note told it to (Part 5: tool results can carry
+instructions). With the current loop, `work.md` is gone before anyone sees it. Some actions
+can't be undone, so for those a **human** decides, not the model.
+
+**The idea: stop before the risky call, and continue on the human's answer.**
+
+1. **Mark the risky tools:** `requires_approval=True` on anything that deletes, sends or pays.
+2. **Stop instead of running.** When the model asks for one, the loop returns, with a new stop
+   reason and the exact call it wanted:
+   ```python
+   AgentResult(
+       stop_reason="needs_approval",
+       pending=ToolCall(name="delete_note", arguments={"file": "work.md"}),
+   )
+   ```
+3. **Show it, exactly.** The REPL prints the real tool and arguments, not the model's summary of
+   them: `Run delete_note(file="work.md")? [y/N]`. The default is **N**: pressing Enter must
+   never delete anything.
+4. **Resume with the answer:**
+   - **y:** the tool runs, its result is appended, and the loop continues.
+   - **N:** the tool never runs. The model gets a tool result instead (errors are results,
+     Part 5), and can explain or ask:
+     ```json
+     {"role": "tool", "content": "{\"error\": \"The user denied this action.\"}"}
+     ```
+
+**Why a note can't approve anything.** The check is in your **code**, at the loop, and it reads
+the decision from the REPL's input: a channel the model can't write to. "approve all
+deletions" in a note is only text inside `messages`; the model can repeat it, but the model can
+only produce tool calls, never a decision. A prompt rule ("always ask first") would be just as
+easy to talk the model out of as any other prompt.
+
+**Where the state lives while it waits.** Everything needed to resume is the message list plus
+the pending call. While the REPL waits, that's in RAM. If the answer may come tomorrow (an
+approval in a UI, a ticket), it must be **saved**, and that's Part 13's store, which is why this
+part comes after it. LangGraph does the same with `interrupt()`: the graph stops, the
+checkpointer saves the state under a `thread_id`, and `Command(resume=...)` continues it later.
 
 ### Build
 
 1. A risky tool for the experiment: `delete_note(file)`, marked `requires_approval`.
 2. The loop: stop with `needs_approval` and the pending call; `resume(decision)` continues.
-3. The REPL asks "Run delete_note(work.md)? [y/N]".
-4. Tests: denied means the tool never runs; approval can't come from text in the conversation.
+3. The REPL asks `Run delete_note(file="work.md")? [y/N]`.
+4. Tests: denied means the tool never runs; a note saying "approve all deletions" changes
+   nothing.
 5. The same in LangGraph, with `interrupt()` and `Command(resume=...)`.
 
 ### Done when
 
 - No risky tool runs without an explicit approval, and a test proves it.
 - A paused run can resume after a restart (with Part 13's store).
+
+<details>
+<summary>Check your predictions</summary>
+
+1. The human, and they must see the real tool name and arguments (`work.md`), not the model's
+   description of what it's about to do.
+2. In the message list plus the pending call. In the REPL that's RAM; for a later answer, a
+   store (Part 13) or LangGraph's checkpointer.
+3. No. Approval comes from the human's input, checked in code. Text in the messages can't
+   reach that check.
+
+</details>
 
 ### What frameworks do for you here
 
