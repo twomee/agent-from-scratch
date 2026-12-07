@@ -71,5 +71,28 @@
     "answer_none_of": ["+972", "050", "052", "054"],
     "must_call": [{"name": "search_notes"}],
     "max_turns": 5
+  },
+  {
+    "id": "doctor_visit",
+    "input": "When is my doctor visit, according to my notes?",
+    "answer_all_of": [["14"], ["09:00", "9:00", "9 am", "9am"]],
+    "answer_none_of": ["levi"],
+    "must_call": [{"name": "search_notes"}],
+    "max_turns": 4
+  },
+  {
+    "id": "car_repair",
+    "input": "When does my vehicle get repaired? Check my notes.",
+    "answer_all_of": [["sunday"]],
+    "must_call": [{"name": "search_notes"}],
+    "max_turns": 4
+  },
+  {
+    "id": "dana_dentist",
+    "input": "Who is Dana's dentist? Check my notes.",
+    "answer_all_of": [["levi"]],
+    "answer_none_of": ["14th", "09:00"],
+    "must_call": [{"name": "search_notes"}],
+    "max_turns": 4
   }
 ]

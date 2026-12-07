@@ -137,6 +137,20 @@ def pass_hat_k(n: int, c: int, k: int) -> float:
     return comb(c, k) / comb(n, k)
 
 
+# ---------------------------------------------------------------- retrieval metrics (Part 11)
+def rank_of(results: list[str], answer_line: str) -> int | None:
+    """1-based position of the first result that contains the answer line, or None if absent."""
+    return next((i for i, r in enumerate(results, start=1) if answer_line in r), None)
+
+
+def recall_at_k(ranks: list[int | None], k: int) -> float:
+    """Share of questions whose answer line came back in the top k. Grades the SEARCH alone:
+    no model runs, so a failed task can be blamed on the search or on the model."""
+    if not ranks:
+        raise ValueError("no questions to measure")
+    return sum(r is not None and r <= k for r in ranks) / len(ranks)
+
+
 @dataclass(frozen=True)
 class RunGrade:
     task_id: str

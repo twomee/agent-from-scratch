@@ -13,6 +13,8 @@ from agent_from_scratch.shared.evals import (
     load_tasks,
     pass_at_k,
     pass_hat_k,
+    rank_of,
+    recall_at_k,
     run_task,
     summarize,
 )
@@ -36,7 +38,7 @@ def test_the_task_file_loads_and_every_tool_it_names_exists(tmp_path):
     tasks = load_tasks(ROOT / "evals" / "tasks.json")
     tools = build_registry(tmp_path)
 
-    assert len(tasks) == 10
+    assert len(tasks) == 13
     for task in tasks:
         for expected in task.must_call:
             assert expected.name in tools, f"{task.id}: no tool {expected.name!r}"
@@ -227,3 +229,19 @@ def test_the_verdict_goes_into_the_trace_but_the_answer_does_not(tmp_path):
     assert events[-1]["type"] == "grade"
     assert events[-1]["passed"] is True
     assert "09:00" not in json.dumps(events)
+
+
+# ---------------------------------------------------------------- retrieval metrics
+def test_rank_of_finds_the_first_result_holding_the_answer_line():
+    results = ["home.md: - Buy milk.", "home.md: - Dentist on the 14th at 09:00."]
+    assert rank_of(results, "Dentist on the 14th") == 2
+    assert rank_of(results, "Hotel Adler") is None
+
+
+def test_recall_at_k_counts_answers_in_the_top_k_and_misses_as_failures():
+    assert recall_at_k([1, 3, 4, None], k=3) == 0.5
+
+
+def test_recall_at_k_refuses_no_questions():
+    with pytest.raises(ValueError):
+        recall_at_k([], k=3)
