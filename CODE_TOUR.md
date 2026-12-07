@@ -401,3 +401,77 @@ cloud, only this method changes (to a Cognito JWT check). On the client, `tools(
 `tools/list` into the same `Tool` registry the loop already takes, so the loop doesn't change.
 **Break it:** catch `ValueError` on the server instead of `InvalidQueryError`. A
 `UnicodeDecodeError` is a `ValueError`, and its details would cross the network.
+
+---
+
+## Part 11: RAG: search by meaning, not by words
+
+**Principle:** index once, query every time. A vector search always ranks; only a measured
+threshold lets it say "no match". RAG plugs into the agent as the same tool.
+
+**Index:** each note line becomes a vector, once, and again only when its file changes.
+
+[`src/agent_from_scratch/shared/vector_search.py#L165-L178`](src/agent_from_scratch/shared/vector_search.py#L165-L178)
+
+```python
+    def refresh(self) -> None:
+...
+        for name, path in present.items():
+            mtime_ns = path.stat().st_mtime_ns
+            known = self._files.get(name)
+            if known is not None and known.mtime_ns == mtime_ns:
+                continue
+...
+            vectors = self._embed([self._document_prefix + ln for ln in lines]) if lines else []
+            self._files[name] = _IndexedFile(mtime_ns, lines, vectors)
+```
+
+**Query:** embed the question, score every line by cosine, keep the top k above the threshold.
+
+[`src/agent_from_scratch/shared/vector_search.py#L180-L201`](src/agent_from_scratch/shared/vector_search.py#L180-L201)
+
+```python
+    def scores(self, query: str) -> list[Hit]:
+...
+        self.refresh()
+        [query_vector] = self._embed([self._query_prefix + query])
+        hits = [
+            Hit(name, line, cosine(query_vector, vector))
+...
+        ]
+        return sorted(hits, key=lambda hit: hit.score, reverse=True)
+...
+    def search(self, query: str) -> str:
+...
+        kept = [hit for hit in self.scores(query) if hit.score >= self._threshold]
+        if not kept:
+            return f"no notes match {query!r}"
+```
+
+**Plug it in:** the same name and schema as the keyword tool. The loop doesn't change.
+
+[`src/agent_from_scratch/shared/vector_search.py#L204-L210`](src/agent_from_scratch/shared/vector_search.py#L204-L210)
+
+```python
+def as_search_notes(index: VectorIndex, keyword_tool: Tool) -> Tool:
+...
+    return Tool(lambda query: index.search(query), keyword_tool.schema)
+```
+
+**Measure the search alone:** is the answer line in the top k? No chat model runs.
+
+[`src/agent_from_scratch/shared/evals.py#L146-L151`](src/agent_from_scratch/shared/evals.py#L146-L151)
+
+```python
+def recall_at_k(ranks: list[int | None], k: int) -> float:
+...
+    return sum(r is not None and r <= k for r in ranks) / len(ranks)
+```
+
+**Why it matters:** the notes are embedded once; each search pays for one question embedding.
+Without the threshold, `scores` returns the closest lines even for a question nothing answers,
+and the model treats them as the answer. Keeping the keyword tool's schema makes the eval a
+fair test: one change, the search. recall@3 tells you whether a failed task was the search's
+fault or the model's.
+**Break it:** set `VECTOR_THRESHOLD=-1` and run the eval with `--search=vector`. Watch
+`not_in_notes`: the search now always returns lines.
