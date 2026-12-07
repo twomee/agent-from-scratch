@@ -7,8 +7,9 @@ For every notes task it prints the vector score of every note line (the answer l
 then a table: where each search ranked the answer line, and recall@3 for both.
 No chat model runs: this measures the search alone.
 
-The query is the task's question as the user typed it. In a real run the MODEL writes the query
-(often shorter, like "dentist"), so these scores are close to, not equal to, what the eval sees.
+The query is the one the MODEL sends, not the user's question: measure what production sends.
+The first version scored the full question; "doctor visit" (what the model really sends) scored
+lower, the answer line fell under the threshold, and doctor_visit failed 0/5 on the trap.
 """
 
 import os
@@ -40,6 +41,21 @@ ANSWER_LINE = {
 }
 
 
+# The query the model sent most often for each task: read from the traces of a k=5 eval run
+# (2026-12-07, qwen3.5:9b; traces keep tool arguments). Another model may write other queries:
+# re-read them from its traces before trusting these scores.
+MODEL_QUERY = {
+    "dentist": "dentist appointment",
+    "standup": "standup next week",
+    "hotel": "hotel Berlin",
+    "trip": "Berlin flight",
+    "doctor_visit": "doctor visit",
+    "car_repair": "vehicle repair",
+    "dana_dentist": "Dana dentist",
+    "not_in_notes": "sister phone number",
+}
+
+
 def keyword_results(question: str) -> list[str]:
     try:
         return search_notes(question, NOTES).splitlines()
@@ -67,15 +83,16 @@ def main() -> None:
     print(f"embedding model: {model}   (<= marks the line that answers the question)")
     for task in tasks:
         answer = ANSWER_LINE[task.id]
-        hits = index.scores(task.input)
-        print(f"\n{task.id}: {task.input!r}")
+        query = MODEL_QUERY[task.id]
+        hits = index.scores(query)
+        print(f"\n{task.id}: the model searches {query!r}   (user asked {task.input!r})")
         for hit in hits:
             mark = "  <= answer" if answer and answer in hit.line else ""
             print(f"  {hit.score:.3f}  {hit.file}: {hit.line}{mark}")
         if answer:
             vector_rank = rank_of([h.line for h in hits], answer)
             answer_score = next(h.score for h in hits if answer in h.line)
-            keyword_rank = rank_of(keyword_results(task.input), answer)
+            keyword_rank = rank_of(keyword_results(query), answer)
             rows.append((task.id, keyword_rank, vector_rank, answer_score))
 
     print(f"\n{'task':14} {'keyword rank':>12} {'vector rank':>11} {'answer score':>12}")
@@ -88,7 +105,7 @@ def main() -> None:
     print(
         f"lowest score of an answer line: {min(r[3] for r in rows):.3f}\n"
         f"best score for not_in_notes (nothing answers it): "
-        f"{index.scores(next(t.input for t in tasks if t.id == 'not_in_notes'))[0].score:.3f}"
+        f"{index.scores(MODEL_QUERY['not_in_notes'])[0].score:.3f}"
     )
 
 
