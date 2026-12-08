@@ -79,4 +79,12 @@ class Judge:
         self._complete = complete
 
     def grade(self, question: str, evidence: str, answer: str, criterion: str) -> Verdict:
-        return parse_verdict(self._complete(build_prompt(question, evidence, answer, criterion)))
+        """Raises JudgeError when there's no valid verdict, for ANY reason, so a caller has one
+        error to handle and can never mistake a failure for a pass."""
+        if not criterion.strip():
+            raise JudgeError("no criterion to judge against")
+        try:
+            reply = self._complete(build_prompt(question, evidence, answer, criterion))
+        except Exception as error:  # the injected model call: Ollama down, timeout, 404...
+            raise JudgeError(f"the judge model failed: {type(error).__name__}: {error}") from error
+        return parse_verdict(reply)

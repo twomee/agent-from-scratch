@@ -293,7 +293,7 @@ the file per event means a crash keeps everything up to the crash.
 
 **Principle:** grade with code, outcome and trajectory; reliability is pass^k.
 
-[`src/agent_from_scratch/shared/evals.py#L86-L97`](src/agent_from_scratch/shared/evals.py#L86-L97)
+[`src/agent_from_scratch/shared/evals.py#L91-L102`](src/agent_from_scratch/shared/evals.py#L91-L102)
 
 ```python
 def grade_outcome(task: Task, answer: str | None) -> list[str]:
@@ -310,7 +310,7 @@ def grade_outcome(task: Task, answer: str | None) -> list[str]:
     return problems
 ```
 
-[`src/agent_from_scratch/shared/evals.py#L128-L137`](src/agent_from_scratch/shared/evals.py#L128-L137)
+[`src/agent_from_scratch/shared/evals.py#L149-L158`](src/agent_from_scratch/shared/evals.py#L149-L158)
 
 ```python
 def pass_at_k(n: int, c: int, k: int) -> float:
@@ -460,7 +460,7 @@ def as_search_notes(index: VectorIndex, keyword_tool: Tool) -> Tool:
 
 **Measure the search alone:** is the answer line in the top k? No chat model runs.
 
-[`src/agent_from_scratch/shared/evals.py#L146-L151`](src/agent_from_scratch/shared/evals.py#L146-L151)
+[`src/agent_from_scratch/shared/evals.py#L167-L172`](src/agent_from_scratch/shared/evals.py#L167-L172)
 
 ```python
 def recall_at_k(ranks: list[int | None], k: int) -> float:

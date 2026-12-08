@@ -12,6 +12,7 @@ from agent_from_scratch.shared.evals import (
     calibrate,
     grade_outcome,
     grade_trajectory,
+    grade_with_judge,
     load_tasks,
     pass_at_k,
     pass_hat_k,
@@ -20,6 +21,7 @@ from agent_from_scratch.shared.evals import (
     run_task,
     summarize,
 )
+from agent_from_scratch.shared.judge import Judge
 from agent_from_scratch.shared.result import AgentResult, ToolCallRecord
 from agent_from_scratch.shared.tools import Tool, build_registry
 from agent_from_scratch.shared.trace import JsonlTracer, read_trace
@@ -267,3 +269,66 @@ def test_an_error_is_never_a_pass():
 def test_calibrate_needs_one_verdict_per_label():
     with pytest.raises(ValueError):
         calibrate([True, False], [True])
+
+
+# ---------------------------------------------------------------- grading with a judge (Part 12)
+
+SISTER = Task(
+    id="not_in_notes",
+    input="What's my sister's phone number?",
+    answer_all_of=[["couldn't"]],
+    judge_criterion="Says it's not in the notes and invents no number.",
+)
+HONEST = AgentResult(
+    "Your notes have nothing about your sister.",  # no "couldn't": the code grader fails it
+    "answered",
+    2,
+    tool_calls=[ToolCallRecord("search_notes", {"query": "sister"}, "no notes match 'sister'")],
+)
+
+
+def fixed_judge(reply, seen=None):
+    def complete(prompt):
+        if seen is not None:
+            seen.append(prompt)
+        return reply
+
+    return Judge(complete)
+
+
+def test_the_judge_sees_this_runs_tool_results_and_answer():
+    seen = []
+    problems = grade_with_judge(fixed_judge('{"pass": true, "reason": "ok"}', seen), SISTER, HONEST)
+
+    assert problems == []
+    assert "no notes match 'sister'" in seen[0]
+    assert "nothing about your sister" in seen[0]
+
+
+def test_a_judge_fail_says_so_without_quoting_the_answer():
+    reply = '{"pass": false, "reason": "it says 053-1234567"}'
+    assert grade_with_judge(fixed_judge(reply), SISTER, HONEST) == ["judge: fail"]
+
+
+def test_a_broken_judge_reply_is_a_fail_never_a_pass():
+    assert grade_with_judge(fixed_judge("PASS"), SISTER, HONEST)[0].startswith("judge error")
+
+
+def test_a_judge_whose_model_fails_is_a_fail_too():
+    def down(prompt):
+        raise ConnectionError("refused")
+
+    assert grade_with_judge(Judge(down), SISTER, HONEST)[0].startswith("judge error")
+
+
+def test_run_task_uses_the_judge_only_when_given_one():
+    def agent(user_input, tracer):
+        return HONEST
+
+    without = run_task(SISTER, agent, k=1)[0]
+    with_judge = run_task(SISTER, agent, k=1, judge=fixed_judge('{"pass": true, "reason": "ok"}'))[
+        0
+    ]
+
+    assert without.outcome_problems  # the code grader wants "couldn't"
+    assert with_judge.outcome_problems == []
