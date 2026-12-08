@@ -1,4 +1,7 @@
+import pytest
+
 from agent_from_scratch.manual.conversation import Conversation, estimate_tokens
+from agent_from_scratch.manual.store import SessionOwnershipError, SqliteStore
 
 
 class FakeModel:
@@ -151,3 +154,37 @@ def test_facts_survive_reset_and_are_not_duplicated():
 
     assert conversation.facts == ["likes tea"]
     assert model.contents()[0] == "Facts the user asked you to remember:\n- likes tea"
+
+
+# ---------------------------------------------------------------- Part 13: a store on disk
+def test_a_restart_resumes_the_session_and_the_model_sees_it(tmp_path):
+    first = SqliteStore(tmp_path / "memory.db")
+    chat = Conversation(FakeModel(), store=first, user_id="u-maya", session_id="s-1")
+    chat.send("My name is Maya.")
+    first.close()  # quit
+
+    model = FakeModel()
+    again = Conversation(
+        model, store=SqliteStore(tmp_path / "memory.db"), user_id="u-maya", session_id="s-1"
+    )
+    again.send("What's my name?")
+
+    assert model.contents() == ["My name is Maya.", "reply 1", "What's my name?"]
+
+
+def test_a_new_session_starts_empty_but_knows_the_users_facts(tmp_path):
+    store = SqliteStore(tmp_path / "memory.db")
+    Conversation(FakeModel(), store=store, user_id="u-maya").remember("Name: Maya")
+
+    fresh = Conversation(FakeModel(), store=store, user_id="u-maya")
+
+    assert fresh.history == []
+    assert fresh.facts == ["Name: Maya"]
+
+
+def test_another_user_cannot_resume_my_session(tmp_path):
+    store = SqliteStore(tmp_path / "memory.db")
+    Conversation(FakeModel(), store=store, user_id="u-maya", session_id="s-1").send("secret")
+
+    with pytest.raises(SessionOwnershipError):
+        Conversation(FakeModel(), store=store, user_id="u-dana", session_id="s-1")

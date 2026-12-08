@@ -8,10 +8,16 @@ Two memories, like AgentCore Memory's short-term and long-term:
   the oldest turns, on purpose. Otherwise Ollama silently cuts the start of the prompt
   (experiments/overflow.py: the user's name was lost, with no error).
 - facts (long-term): things the user asked us to remember. Sent on every request, never dropped.
+
+Part 13: both live in a Store. The default (InMemoryStore) dies with the process, like Part 2;
+a SqliteStore survives a restart. Nothing else changes: the list we send is built the same way.
 """
 
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+
+from agent_from_scratch.manual.store import InMemoryStore, Store
 
 # chat(messages) -> Ollama's response dict. Injected, so tests can pass a fake model.
 ChatFn = Callable[[list[dict]], dict]
@@ -43,30 +49,42 @@ class Conversation:
         chat: ChatFn,
         system_prompt: str | None = None,
         budget_tokens: int | None = None,
+        *,
+        store: Store | None = None,
+        user_id: str = "local",
+        session_id: str | None = None,
     ):
         """budget_tokens: the most input we may send. None means no limit (send everything).
-
         Set it below the model's context window, to leave room for the reply.
+
+        store, user_id, session_id (Part 13): where memory lives and whose it is. A known
+        session_id resumes that session; None starts a new one. Raises SessionOwnershipError
+        if the session belongs to another user.
         """
         self._chat = chat
         self._system_prompt = system_prompt
         self._budget = budget_tokens
-        self.history: list[dict] = []
-        self.facts: list[str] = []
+        self._store = store or InMemoryStore()
+        self.user_id = user_id
+        self.session_id = session_id or f"s-{uuid.uuid4().hex[:8]}"
+        # Load on start: the store, not this process, is where the memory is.
+        self.history: list[dict] = self._store.open_session(user_id, self.session_id)
+        self.facts: list[str] = self._store.facts(user_id)
         self.usage: list[TurnUsage] = []
 
     def remember(self, fact: str) -> None:
         """Long-term memory: kept outside the history, so dropping old turns never loses it."""
         fact = fact.strip()
         if fact and fact not in self.facts:
+            self._store.remember(self.user_id, fact)
             self.facts.append(fact)
 
     def send(self, text: str) -> str:
-        self.history.append({"role": "user", "content": text})
+        self._add({"role": "user", "content": text})
         request, dropped = self._request()
         response = self._chat(request)
         reply = response["message"]
-        self.history.append(reply)  # the model's own answer is part of the memory
+        self._add(reply)  # the model's own answer is part of the memory
         self.usage.append(
             TurnUsage(
                 turn=len(self.usage) + 1,
@@ -80,8 +98,14 @@ class Conversation:
 
     def reset(self) -> None:
         """Forget the conversation. Keeps the system prompt and the remembered facts."""
+        self._store.clear_session(self.user_id, self.session_id)
         self.history = []
         self.usage = []
+
+    def _add(self, message: dict) -> None:
+        """Append on every turn, not at quit: a crash or Ctrl+C loses at most this message."""
+        self._store.append(self.user_id, self.session_id, message)
+        self.history.append(message)
 
     @property
     def total_input_tokens(self) -> int:
