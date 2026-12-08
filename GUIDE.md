@@ -1415,7 +1415,7 @@ Three rules:
 
 ## Part 14: Human-in-the-loop: ask before acting
 
-> Not built yet. When it is, this part gets its RUNBOOK lab and CODE_TOUR section, like the others.
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-14-human-in-the-loop-ask-before-acting) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-14-human-in-the-loop-ask-before-acting)
 
 **Goal:** the agent **pauses** before a risky tool, shows a human exactly what it wants to do, and
 continues only on approval.

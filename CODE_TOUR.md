@@ -603,3 +603,52 @@ Filtering by session id alone would let anyone who guesses an id read it (an IDO
 checkpointer would hand any thread to whoever names it.
 **Break it:** drop `AND s.user_id = ?` and the owner check. `--user dana --session <maya's id>`
 now shows Maya's conversation.
+
+---
+
+## Part 14: Human-in-the-loop: ask before acting
+
+**Principle:** the loop stops before a risky tool and hands back the exact call; only the
+human's decision, a real `True`/`False` from your code, continues it. The pause is plain data,
+so it can wait for an answer tomorrow.
+
+**Stop before the call, unless this is the call the human just decided.**
+
+[`src/agent_from_scratch/manual/loop.py#L215-L237`](src/agent_from_scratch/manual/loop.py#L215-L237)
+
+```python
+        if tool is not None and tool.requires_approval and not problems and decided is None:
+            result.pending_calls = calls[index:]
+...
+            return "needs_approval"
+...
+        elif tool.requires_approval and decided is False:
+            text, failed = DENIED, False  # the tool never runs; the model is told why
+```
+
+**Resume: the decision comes from your code, never from the messages.**
+
+[`src/agent_from_scratch/manual/loop.py#L97-L114`](src/agent_from_scratch/manual/loop.py#L97-L114)
+
+```python
+def resume(
+...
+    if not isinstance(approved, bool):  # "n" is a truthy string: only a real bool decides
+        raise TypeError(f"approved must be True or False, got {approved!r}")
+```
+
+**LangGraph: `interrupt()` inside the tool; the checkpointer holds the pause.**
+
+[`src/agent_from_scratch/langgraph_agent/agent.py#L76-L78`](src/agent_from_scratch/langgraph_agent/agent.py#L76-L78)
+
+```python
+        approved = interrupt({"name": "delete_note", "arguments": {"file": file}})
+        if approved is not True:  # only a real True: "n" or "yes" from a bad caller is a no
+            return shared_tools.DENIED
+```
+
+**Why it matters:** the flag `requires_approval` and the check are code; a note saying "approve
+all deletions" is only text the model reads, and the model can only ask for calls. The pending
+call is shown as the real tool and arguments, not the model's description. A denial is a tool
+result, so the model can explain instead of the run crashing.
+**Break it:** let `resume` accept any truthy value. `resume(result, "n", ...)` now deletes.

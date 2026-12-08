@@ -20,6 +20,9 @@ _Updated 2026-12-08._
 - **Part 13 (persistent memory): built** (2026-12-08). A `Store` (in memory or SQLite), the REPL
   with `--user`/`--session` and `/forget`, and a LangGraph checkpointer with thread ids built
   from the user. A restart resumes the session; another user is refused.
+- **Part 14 (human-in-the-loop): built** (2026-12-08). `delete_note` needs approval; the loop
+  stops with `needs_approval`, `resume()` continues with the human's `True`/`False`, and the
+  pause can be saved as JSON and decided later. LangGraph: `interrupt()` + `resume_graph()`.
 
 | Step | What | Result |
 |---|---|---|
@@ -38,7 +41,7 @@ _Updated 2026-12-08._
 | `GUIDE.md` | the why, part by part; each part links to its lab and its code |
 | `RUNBOOK.md` | one lab per part: predict, run (full commands), look at, what we got |
 | `CODE_TOUR.md` | the real lines behind each principle (tested: excerpts can't go stale) |
-| `DECISIONS.md` | 32 decisions: since X, chose Y, cost Z |
+| `DECISIONS.md` | 36 decisions: since X, chose Y, cost Z |
 | `docs/part-summaries.pdf` | one card per part, built by `scripts/make_memory_map.py` |
 
 ## Latest numbers (k=5, 10 tasks; ranges across runs)
@@ -57,10 +60,8 @@ The task that stays unreliable: `trip` skips `calculate` in 1-4 of 5 runs, whate
 
 ## Next
 
-1. **Part 13: merge its PR.**
-2. **Human-in-the-loop.** Pause before a risky tool, ask the user, resume: in the manual loop,
-   then as a LangGraph interrupt. ~3-4 h.
-3. **Step 8: deploy on AWS** (continues in the agent-evals repo). The MCP server needs only its
+1. **Part 14: merge its PR.** That finishes Parts 11-14.
+2. **Step 8: deploy on AWS** (continues in the agent-evals repo). The MCP server needs only its
    token verifier swapped for a Cognito JWT check (`src/agent_from_scratch/mcp_tools/server.py`,
    `StaticTokenVerifier`).
 
