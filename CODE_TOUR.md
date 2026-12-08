@@ -560,6 +560,53 @@ Every read checks whose it is, and "forget me" is a real delete.
         self.history.append(message)
 ```
 
+**One interface, two stores.** `Conversation` only knows the `Store` methods; which store
+sits behind them is chosen by the caller. The same tests run on both.
+
+[`src/agent_from_scratch/manual/store.py#L24-L26`](src/agent_from_scratch/manual/store.py#L24-L26)
+
+```python
+class Store(Protocol):
+    def open_session(self, user_id: str, session_id: str) -> list[dict]:
+        """The session's messages in order; creates it for this user if it's new."""
+```
+
+**In memory** (the default): plain dicts, gone when the program ends, like Part 2.
+
+[`src/agent_from_scratch/manual/store.py#L42-L54`](src/agent_from_scratch/manual/store.py#L42-L54)
+
+```python
+class InMemoryStore:
+...
+        self._owner: dict[str, str] = {}
+        self._messages: dict[str, list[dict]] = {}
+        self._facts: dict[str, list[str]] = {}
+...
+        owner = self._owner.setdefault(session_id, user_id)
+...
+            raise SessionOwnershipError(f"session {session_id!r} is not yours")
+        return list(self._messages.setdefault(session_id, []))
+```
+
+**In a database** (`--user`): three tables in one file, so it survives a restart.
+
+[`src/agent_from_scratch/manual/store.py#L80-L107`](src/agent_from_scratch/manual/store.py#L80-L107)
+
+```python
+CREATE TABLE IF NOT EXISTS sessions (
+...
+CREATE TABLE IF NOT EXISTS messages (
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+...
+CREATE TABLE IF NOT EXISTS facts (
+...
+class SqliteStore:
+...
+        self._db = sqlite3.connect(path)
+        self._db.execute("PRAGMA foreign_keys = ON")  # off by default in SQLite: CASCADE needs it
+        self._db.executescript(SCHEMA)
+```
+
 **Whose session is it? The join is the ownership check.**
 
 [`src/agent_from_scratch/manual/store.py#L112-L130`](src/agent_from_scratch/manual/store.py#L112-L130)
@@ -585,7 +632,34 @@ Every read checks whose it is, and "forget me" is a real delete.
             self._db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 ```
 
-**LangGraph: the checkpointer has no users, so the key must carry one.**
+**LangGraph: a checkpointer instead of a store.** It's passed when the graph is compiled, and
+saves the state after every step.
+
+[`src/agent_from_scratch/langgraph_agent/agent.py#L115-L139`](src/agent_from_scratch/langgraph_agent/agent.py#L115-L139)
+
+```python
+def build_graph(
+...
+    checkpointer: BaseCheckpointSaver | None = None,
+...
+    return graph.compile(checkpointer=checkpointer)
+```
+
+Each run names its thread; the checkpointer loads that thread's history before the run.
+
+[`src/agent_from_scratch/langgraph_agent/agent.py#L184-L186`](src/agent_from_scratch/langgraph_agent/agent.py#L184-L186)
+
+```python
+    if thread is not None:  # Part 13: continue this thread; the checkpointer adds its history
+        config["configurable"] = {"thread_id": thread}
+        earlier = len(graph.get_state(config).values.get("messages", []))
+```
+
+Which checkpointer is the caller's choice, like the store: `InMemorySaver()` dies with the
+process, `SqliteSaver(sqlite3.connect("graph.db"))` survives a restart (see
+`tests/test_langgraph_agent.py`).
+
+**The checkpointer has no users, so the key must carry one.**
 
 [`src/agent_from_scratch/langgraph_agent/agent.py#L106-L112`](src/agent_from_scratch/langgraph_agent/agent.py#L106-L112)
 
