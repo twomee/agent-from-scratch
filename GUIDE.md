@@ -54,7 +54,7 @@ you have written your answer and run the experiment.
 
 **Rules for the code:** an HTTP client (`httpx`, or `urllib` from the standard library) and
 test tools are allowed. Agent libraries (LangChain, LangGraph, Strands, CrewAI, and even the
-`ollama` Python SDK) are not, until Part 10. If a library would make you understand less,
+`ollama` Python SDK) are not, until Part 15. (Part 10 uses the MCP SDK for the protocol only.) If a library would make you understand less,
 don't use it.
 
 ---
@@ -825,18 +825,8 @@ security and scale. Now you can judge the trade-off instead of taking it on fait
 
 ## Part 10: Next steps
 
-1. **The same agent in LangGraph.** Rebuild Part 4 with `create_agent`, run the *same* eval
-   tasks from Part 8, and compare: success, turns, tokens, and lines of code. Now you're
-   evaluating a framework with your own numbers.
-
-   ![Your loop as a LangGraph graph: two nodes, a normal edge and a conditional edge.](docs/diagrams/step-6-langgraph-graph.png)
-   *Your loop as a LangGraph graph: two nodes, a normal edge and a conditional edge.*
-
-   A **node** is one step: a function that gets the state and returns an update. An **edge**
-   is what runs next: a normal edge always goes the same way, and a conditional edge
-   (`tools_condition`) decides at run time. Built in `src/agent_from_scratch/langgraph_agent/`.
-
-   > **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#step-6-the-same-agent-in-langgraph) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#step-6-the-same-agent-in-langgraph)
+1. **The same agent in LangGraph:** moved to [Part 15](#part-15-the-same-agent-in-langgraph), after every concept is built
+   by hand, so you can map them all at once.
 2. **One tool as an MCP server.** Move `search_notes` into a separate MCP server, and have your
    loop call `tools/list` and `tools/call` over the protocol. You'll recognize the
    `initialize` → `tools/list` → `tools/call` sequence from your interceptor's logs.
@@ -1385,8 +1375,6 @@ Three rules:
 2. `Conversation` takes a store, injected like the LLM. The default stays in memory, so the
    existing tests don't change.
 3. The REPL gets `--session <id>`: quit, start again with the same id, and continue.
-4. The same in LangGraph: a **checkpointer** saves the graph's state after each step, keyed by
-   `thread_id` (`InMemorySaver`, or the `langgraph-checkpoint-sqlite` package for a file).
 
 ### Done when
 
@@ -1407,7 +1395,8 @@ Three rules:
 
 ### What frameworks do for you here
 
-- **LangGraph checkpointers** save the graph state after every step, keyed by `thread_id`.
+- **LangGraph checkpointers** save the graph state after every step, keyed by `thread_id`
+  ([Part 15](#part-15-the-same-agent-in-langgraph)).
 - **AgentCore Memory:** short-term (session events) and long-term (extracted facts), managed,
   with the same two levels you built.
 
@@ -1477,17 +1466,15 @@ easy to talk the model out of as any other prompt.
 **Where the state lives while it waits.** Everything needed to resume is the message list plus
 the pending call. While the REPL waits, that's in RAM. If the answer may come tomorrow (an
 approval in a UI, a ticket), it must be **saved**, and that's Part 13's store, which is why this
-part comes after it. LangGraph does the same with `interrupt()`: the graph stops, the
-checkpointer saves the state under a `thread_id`, and `Command(resume=...)` continues it later.
+part comes after it. (Part 15 shows the same pause in LangGraph.)
 
 ### Build
 
 1. A risky tool for the experiment: `delete_note(file)`, marked `requires_approval`.
 2. The loop: stop with `needs_approval` and the pending call; `resume(decision)` continues.
-3. The REPL asks `Run delete_note(file="work.md")? [y/N]`.
+3. `experiments/approval.py` asks `Run delete_note(file='work.md')? [y/N]`.
 4. Tests: denied means the tool never runs; a note saying "approve all deletions" changes
    nothing.
-5. The same in LangGraph, with `interrupt()` and `Command(resume=...)`.
 
 ### Done when
 
@@ -1508,9 +1495,77 @@ checkpointer saves the state under a `thread_id`, and `Command(resume=...)` cont
 
 ### What frameworks do for you here
 
-- **LangGraph:** `interrupt()` + a checkpointer + `Command(resume=...)`.
+- **LangGraph:** `interrupt()` + a checkpointer + `Command(resume=...)` ([Part 15](#part-15-the-same-agent-in-langgraph)).
 - On AWS, the approval itself is your application's job (a UI, a queue, a ticket); the agent's
   side is the same pause-and-resume.
+
+---
+
+## Part 15: The same agent in LangGraph
+
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-15-the-same-agent-in-langgraph) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-15-the-same-agent-in-langgraph)
+
+**Goal:** see that LangGraph is the concepts you already built, with names, and measure it on
+the same eval.
+
+### Predict first
+
+1. Your loop scored 94-96% on the eval. With the same tools and prompt, will LangGraph score
+   higher, lower, or the same?
+2. A tool raises an exception. What does your loop do (Part 5)? What does LangGraph do by
+   default?
+3. Two users, one checkpointer. Does LangGraph stop Dana from loading Maya's thread?
+
+### Learn
+
+![Your loop as a LangGraph graph: two nodes, a normal edge and a conditional edge.](docs/diagrams/step-6-langgraph-graph.png)
+*Your loop as a LangGraph graph: two nodes, a normal edge and a conditional edge.*
+
+A **node** is one step: a function that gets the state and returns an update. An **edge** is
+what runs next: a normal edge always goes the same way; a conditional edge (`tools_condition`)
+decides at run time.
+
+**Every part, mapped:**
+
+| You built | Part | In LangGraph |
+|---|---|---|
+| `messages` list | 2 | `MessagesState`: the graph's state |
+| the loop, `if not calls` | 4 | a graph: `model` node, `tools` node, `tools_condition` |
+| run every call, errors back to the model | 4, 5 | `ToolNode(tools, handle_tool_errors=True)` |
+| turn cap | 6 | `recursion_limit` |
+| `AgentResult`, the eval | 8 | the same contract: one eval measures both |
+| vector search as a tool | 11 | a retriever behind a tool |
+| store + session id | 13 | a **checkpointer** + `thread_id` |
+| pause before a risky tool | 14 | `interrupt()` + `Command(resume=...)` |
+
+**Where the framework differs from your rules:**
+- **Tool errors:** `ToolNode`'s default re-raises, and the run ends with no answer. Your rule
+  (Part 5) sends the error back to the model. You must ask for it: `handle_tool_errors=True`.
+- **Ownership:** a checkpointer gives any thread to whoever names it. Your Part 13 rule moves
+  into the key: `thread_id = user/session`.
+- **Resume:** `interrupt()` stops inside a node; on resume, that node runs again from the top,
+  so other tools in the same step run twice.
+
+### Build
+
+Already built, in `src/agent_from_scratch/langgraph_agent/`: the graph, the checkpointer and
+the interrupt, behind the same `AgentResult`. Run the same eval with `--agent=langgraph`.
+
+### Done when
+
+- You can point at the graph and name the line of your loop each piece replaces.
+- You have both agents' numbers on the same eval, and you know which default made the
+  difference.
+
+<details>
+<summary>Check your predictions</summary>
+
+1. The same (94-96%), once the error policy matches. With LangGraph's default instead, 90-92%:
+   a run crashes when a tool raises.
+2. Yours sends the error back to the model. LangGraph's default re-raises and ends the run.
+3. No. The checkpointer has no idea of users; the thread id must carry the user.
+
+</details>
 
 ---
 

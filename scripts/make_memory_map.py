@@ -200,22 +200,6 @@ PARTS = [
         ],
     ),
     (
-        "STEP 6",
-        "LangGraph",
-        "A framework is <b>your loop, packaged</b>: same tools + prompt + error policy → the "
-        "same score.",
-        [
-            "<b>Node</b> = one step: a function that gets the state and returns an update. The "
-            "<b>model</b> node calls the LLM; the <b>tools</b> node (ToolNode) runs the tool_calls",
-            "<b>Edge</b> = what runs next. A <b>normal edge</b> always goes the same way (tools → "
-            "model). A <b>conditional edge</b> decides at run time: <b>tools_condition</b> → "
-            "“tools” if there are tool_calls, else END",
-            "<b>State</b> = MessagesState, your messages list; each node's reply is appended",
-            "Defaults matter: ToolNode re-raises errors → <b>handle_tool_errors=True</b>",
-            "Buys less code and room to grow; costs <b>hidden defaults</b>",
-        ],
-    ),
-    (
         "STEP 7",
         "MCP",
         "MCP moves the tool registry into a <b>separate server</b> behind a standard protocol; "
@@ -230,6 +214,25 @@ PARTS = [
             "<b>safe error messages</b> out",
         ],
     ),
+    (
+        "PART 15",
+        "LangGraph",
+        "A framework is <b>your loop, packaged</b>: same tools + prompt + error policy → the "
+        "same score.",
+        [
+            "<b>Node</b> = one step: a function that gets the state and returns an update. The "
+            "<b>model</b> node calls the LLM; the <b>tools</b> node (ToolNode) runs the tool_calls",
+            "<b>Edge</b> = what runs next. A <b>normal edge</b> always goes the same way (tools → "
+            "model). A <b>conditional edge</b> decides at run time: <b>tools_condition</b> → "
+            "“tools” if there are tool_calls, else END",
+            "<b>State</b> = MessagesState, your messages list; each node's reply is appended",
+            "Defaults matter: ToolNode re-raises errors → <b>handle_tool_errors=True</b>",
+            "<b>Checkpointer</b> + thread_id = your store + session id (Part 13); the "
+            "thread id must carry the <b>user</b>",
+            "<b>interrupt()</b> + Command(resume=...) = your pause for approval (Part 14)",
+            "Buys less code and room to grow; costs <b>hidden defaults</b>",
+        ],
+    ),
 ]
 
 REPO_DIAGRAMS = {
@@ -240,8 +243,8 @@ REPO_DIAGRAMS = {
     "PART 5": "part-5-tool-interface.excalidraw",
     "PART 7": "part-7-tracing.excalidraw",
     "PART 8": "part-8-pass-at-k.excalidraw",
-    "STEP 6": "step-6-langgraph-graph.excalidraw",
     "STEP 7": "step-7-mcp-two-hops.excalidraw",
+    "PART 15": "step-6-langgraph-graph.excalidraw",
 }
 DIAGRAM_WIDTH = 150 * mm
 

@@ -23,6 +23,8 @@ _Updated 2026-12-08._
 - **Part 14 (human-in-the-loop): built** (2026-12-08). `delete_note` needs approval; the loop
   stops with `needs_approval`, `resume()` continues with the human's `True`/`False`, and the
   pause can be saved as JSON and decided later. LangGraph: `interrupt()` + `resume_graph()`.
+- **The guide teaches LangGraph last** (2026-12-08): Part 15 maps every concept from Parts 2-14
+  to LangGraph in one place; the earlier parts keep only a one-line pointer.
 
 | Step | What | Result |
 |---|---|---|

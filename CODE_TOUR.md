@@ -213,8 +213,8 @@ def delimit(text: str) -> str:
 retry. `failed=True` keeps it visible to traces and evals, so it isn't swallowed. `delimit`
 strips the attacker's own tags **before** wrapping, but it only lowers the odds: real protection
 is what the tools are able to do.
-**Break it:** let the exception propagate. One bad expression ends the whole run (Step 6 measured
-exactly this: 92%).
+**Break it:** let the exception propagate. One bad expression ends the whole run (Part 15 measured
+exactly this in LangGraph: 92%).
 
 ---
 
@@ -330,38 +330,6 @@ def pass_hat_k(n: int, c: int, k: int) -> float:
 you why. Each required fact accepts variants ("09:00", "9 am"); forbidden phrases catch "not on
 the 14th". pass^k is the number a customer feels.
 **Break it:** require one exact string. Correct answers phrased differently fail.
-
----
-
-## Step 6: The same agent in LangGraph
-
-**Principle:** the same loop, as nodes and edges; the defaults are the difference.
-
-[`src/agent_from_scratch/langgraph_agent/agent.py#L123-L139`](src/agent_from_scratch/langgraph_agent/agent.py#L123-L139)
-
-```python
-    bound = model.bind_tools(tools)  # the tool schemas go with every request, like yours
-
-    def call_model(state: MessagesState) -> dict:
-...
-        reply = bound.invoke([SystemMessage(system_prompt), *state["messages"]])
-        return {"messages": [reply]}  # MessagesState APPENDS this, like messages.append()
-
-    graph = StateGraph(MessagesState)
-    graph.add_node("model", call_model)
-...
-    graph.add_node("tools", ToolNode(tools, handle_tool_errors=True))
-    graph.add_edge(START, "model")
-...
-    graph.add_conditional_edges("model", tools_condition, {"tools": "tools", END: END})
-    graph.add_edge("tools", "model")
-    return graph.compile(checkpointer=checkpointer)
-```
-
-**Why it matters:** line for line, this is Part 4: `call_model` is the LLM call,
-`tools_condition` is `if not calls`, `ToolNode` is the `for` loop, and the last edge is the loop
-back. `handle_tool_errors=True` is Part 5's rule, which is **not** LangGraph's default.
-**Break it:** `ToolNode(tools)`. The eval dropped to 92%, with one crashed run.
 
 ---
 
@@ -632,49 +600,11 @@ class SqliteStore:
             self._db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 ```
 
-**LangGraph: a checkpointer instead of a store.** It's passed when the graph is compiled, and
-saves the state after every step.
-
-[`src/agent_from_scratch/langgraph_agent/agent.py#L115-L139`](src/agent_from_scratch/langgraph_agent/agent.py#L115-L139)
-
-```python
-def build_graph(
-...
-    checkpointer: BaseCheckpointSaver | None = None,
-...
-    return graph.compile(checkpointer=checkpointer)
-```
-
-Each run names its thread; the checkpointer loads that thread's history before the run.
-
-[`src/agent_from_scratch/langgraph_agent/agent.py#L184-L186`](src/agent_from_scratch/langgraph_agent/agent.py#L184-L186)
-
-```python
-    if thread is not None:  # Part 13: continue this thread; the checkpointer adds its history
-        config["configurable"] = {"thread_id": thread}
-        earlier = len(graph.get_state(config).values.get("messages", []))
-```
-
-Which checkpointer is the caller's choice, like the store: `InMemorySaver()` dies with the
-process, `SqliteSaver(sqlite3.connect("graph.db"))` survives a restart (see
-`tests/test_langgraph_agent.py`).
-
-**The checkpointer has no users, so the key must carry one.**
-
-[`src/agent_from_scratch/langgraph_agent/agent.py#L106-L112`](src/agent_from_scratch/langgraph_agent/agent.py#L106-L112)
-
-```python
-def thread_id(user_id: str, session_id: str) -> str:
-...
-    if not user_id or "/" in user_id:
-        raise ValueError(f"invalid user id {user_id!r}")
-    return f"{user_id}/{session_id}"
-```
+**In LangGraph:** a checkpointer does this job; see [Part 15](#part-15-the-same-agent-in-langgraph).
 
 **Why it matters:** the list the model gets is built exactly as in Part 2; only where it comes
 from changed. Appending each message (not saving at quit) means a crash loses at most one.
-Filtering by session id alone would let anyone who guesses an id read it (an IDOR), and a
-checkpointer would hand any thread to whoever names it.
+Filtering by session id alone would let anyone who guesses an id read it (an IDOR).
 **Break it:** drop `AND s.user_id = ?` and the owner check. `--user dana --session <maya's id>`
 now shows Maya's conversation.
 
@@ -711,7 +641,89 @@ def resume(
         raise TypeError(f"approved must be True or False, got {approved!r}")
 ```
 
-**LangGraph: `interrupt()` inside the tool; the checkpointer holds the pause.**
+**In LangGraph:** `interrupt()` does this job; see [Part 15](#part-15-the-same-agent-in-langgraph).
+
+**Why it matters:** the flag `requires_approval` and the check are code; a note saying "approve
+all deletions" is only text the model reads, and the model can only ask for calls. The pending
+call is shown as the real tool and arguments, not the model's description. A denial is a tool
+result, so the model can explain instead of the run crashing.
+**Break it:** let `resume` accept any truthy value. `resume(result, "n", ...)` now deletes.
+
+---
+
+## Part 15: The same agent in LangGraph
+
+**Principle:** every concept you built by hand has a name in the framework. The loop becomes a
+graph; the store becomes a checkpointer; the pause becomes `interrupt()`. What differs is the
+defaults, and the checks the framework leaves to you.
+
+**The loop (Part 4) as nodes and edges.**
+
+[`src/agent_from_scratch/langgraph_agent/agent.py#L123-L139`](src/agent_from_scratch/langgraph_agent/agent.py#L123-L139)
+
+```python
+    bound = model.bind_tools(tools)  # the tool schemas go with every request, like yours
+
+    def call_model(state: MessagesState) -> dict:
+...
+        reply = bound.invoke([SystemMessage(system_prompt), *state["messages"]])
+        return {"messages": [reply]}  # MessagesState APPENDS this, like messages.append()
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("model", call_model)
+...
+    graph.add_node("tools", ToolNode(tools, handle_tool_errors=True))
+    graph.add_edge(START, "model")
+...
+    graph.add_conditional_edges("model", tools_condition, {"tools": "tools", END: END})
+    graph.add_edge("tools", "model")
+    return graph.compile(checkpointer=checkpointer)
+```
+
+`call_model` is the LLM call, `tools_condition` is `if not calls`, `ToolNode` is the `for` loop,
+and the last edge is the loop back. `handle_tool_errors=True` is Part 5's rule, which is **not**
+LangGraph's default.
+
+**Memory (Part 13): a checkpointer instead of a store.** It's passed when the graph is compiled,
+and saves the state after every step.
+
+[`src/agent_from_scratch/langgraph_agent/agent.py#L115-L139`](src/agent_from_scratch/langgraph_agent/agent.py#L115-L139)
+
+```python
+def build_graph(
+...
+    checkpointer: BaseCheckpointSaver | None = None,
+...
+    return graph.compile(checkpointer=checkpointer)
+```
+
+Each run names its thread; the checkpointer loads that thread's history before the run.
+
+[`src/agent_from_scratch/langgraph_agent/agent.py#L184-L186`](src/agent_from_scratch/langgraph_agent/agent.py#L184-L186)
+
+```python
+    if thread is not None:  # Part 13: continue this thread; the checkpointer adds its history
+        config["configurable"] = {"thread_id": thread}
+        earlier = len(graph.get_state(config).values.get("messages", []))
+```
+
+Which checkpointer is the caller's choice, like the store: `InMemorySaver()` dies with the
+process, `SqliteSaver(sqlite3.connect("graph.db"))` survives a restart (see
+`tests/test_langgraph_agent.py`).
+
+**The checkpointer has no users, so the key must carry one** (your Part 13 IDOR rule).
+
+[`src/agent_from_scratch/langgraph_agent/agent.py#L106-L112`](src/agent_from_scratch/langgraph_agent/agent.py#L106-L112)
+
+```python
+def thread_id(user_id: str, session_id: str) -> str:
+...
+    if not user_id or "/" in user_id:
+        raise ValueError(f"invalid user id {user_id!r}")
+    return f"{user_id}/{session_id}"
+```
+
+**Approval (Part 14): `interrupt()` inside the tool; the checkpointer holds the pause.**
 
 [`src/agent_from_scratch/langgraph_agent/agent.py#L76-L78`](src/agent_from_scratch/langgraph_agent/agent.py#L76-L78)
 
@@ -721,8 +733,7 @@ def resume(
             return shared_tools.DENIED
 ```
 
-**Why it matters:** the flag `requires_approval` and the check are code; a note saying "approve
-all deletions" is only text the model reads, and the model can only ask for calls. The pending
-call is shown as the real tool and arguments, not the model's description. A denial is a tool
-result, so the model can explain instead of the run crashing.
-**Break it:** let `resume` accept any truthy value. `resume(result, "n", ...)` now deletes.
+**Why it matters:** the framework saves you the plumbing, not the decisions. Its defaults
+differ from your rules (a tool error crashes the run), a checkpointer hands any thread to
+whoever names it, and on resume the whole tools step runs again.
+**Break it:** `ToolNode(tools)`. The eval dropped to 92%, with one crashed run.

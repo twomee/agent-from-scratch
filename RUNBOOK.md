@@ -314,35 +314,6 @@ for a phone number that isn't there. The total hid both changes; the per-task ro
 
 > After any variation, run `git status`: it must be clean before you commit anything.
 
-### Step 6: The same agent in LangGraph
-
-**Goal:** with the same tools, prompt and error policy, a framework scores the same; the
-difference is in its defaults.
-**Predict:** higher, lower, or the same as your loop's 96%?
-
-```bash
-uv run --env-file .env python evals/run.py 5 --agent=langgraph
-```
-
-**What we got:** 94–96%, the same as the manual loop, at the same tokens and speed.
-
-**Variation: LangGraph's default** (a tool that raises crashes the run):
-
-```bash
-sed -i 's/ToolNode(tools, handle_tool_errors=True)/ToolNode(tools)/' \
-  src/agent_from_scratch/langgraph_agent/agent.py
-uv run pytest -q tests/test_langgraph_agent.py -k raises          # deterministic: see the crash
-uv run --env-file .env python evals/run.py 5 --agent=langgraph     # the real model: maybe
-git checkout -- src/agent_from_scratch/langgraph_agent/agent.py   # restore
-```
-
-**Look at:** the test **fails** with `(None, 'error')`: a tool raised, and the run ended with no
-answer. In the eval, look for a run with `stop_reason = error`.
-**What we got:** the test fails every time. The eval crashes a run **only when the model happens
-to write an expression `calculate` rejects**: once we got 92% with one crashed run in `compare`;
-another time 90% with no crash at all. The test is the reliable demo; the eval shows how rare,
-and how silent, the failure is in practice.
-
 ### Step 7: MCP
 
 **Goal:** the same tool, served by a separate process over HTTP with auth; the agent's loop
@@ -564,6 +535,45 @@ tool result is `denied: ...` and `notes now:` still lists `travel.md`.
 `Run delete_note(file='travel.md')? [y/N]`. Enter: denied, and the note stayed. The model
 answered that it couldn't delete without approval, and asked to confirm: it can ask again, but
 it can't approve. With `--later`, it paused on the same call and printed an id to resume with.
+
+### Part 15: The same agent in LangGraph
+
+**Goal:** with the same tools, prompt and error policy, a framework scores the same; the
+difference is in its defaults.
+**Predict:** higher, lower, or the same as your loop's 96%?
+
+```bash
+uv run --env-file .env python evals/run.py 5 --agent=langgraph
+```
+
+**What we got:** 94–96%, the same as the manual loop, at the same tokens and speed.
+
+**Variation: LangGraph's default** (a tool that raises crashes the run):
+
+```bash
+sed -i 's/ToolNode(tools, handle_tool_errors=True)/ToolNode(tools)/' \
+  src/agent_from_scratch/langgraph_agent/agent.py
+uv run pytest -q tests/test_langgraph_agent.py -k raises          # deterministic: see the crash
+uv run --env-file .env python evals/run.py 5 --agent=langgraph     # the real model: maybe
+git checkout -- src/agent_from_scratch/langgraph_agent/agent.py   # restore
+```
+
+**Look at:** the test **fails** with `(None, 'error')`: a tool raised, and the run ended with no
+answer. In the eval, look for a run with `stop_reason = error`.
+**What we got:** the test fails every time. The eval crashes a run **only when the model happens
+to write an expression `calculate` rejects**: once we got 92% with one crashed run in `compare`;
+another time 90% with no crash at all. The test is the reliable demo; the eval shows how rare,
+and how silent, the failure is in practice.
+
+**Memory and approval, the LangGraph way** (no model needed: the tests use a scripted one):
+
+```bash
+uv run pytest -v tests/test_langgraph_agent.py -k "thread or restart or deleting or approved or denied"
+```
+
+**Look at:** a thread that remembers an earlier run; the same thread after a "restart" with
+`SqliteSaver`; another user with the same session id getting an empty thread; and a graph that
+stops at `interrupt()` before deleting, then resumes with `True` or `False`.
 
 ### The memory map and the diagrams
 
