@@ -475,3 +475,58 @@ fair test: one change, the search. recall@3 tells you whether a failed task was 
 fault or the model's.
 **Break it:** set `VECTOR_THRESHOLD=-1` and run the eval with `--search=vector`. Watch
 `not_in_notes`: the search now always returns lines.
+
+---
+
+## Part 12: LLM-as-judge: grade what code can't
+
+**Principle:** a second model grades meaning, from the run's text; anything but a valid verdict
+is a failure, never a pass; and you calibrate it against your own labels before you trust it.
+
+**The verdict is parsed strictly.**
+
+[`src/agent_from_scratch/shared/judge.py#L60-L74`](src/agent_from_scratch/shared/judge.py#L60-L74)
+
+```python
+def parse_verdict(reply: str) -> Verdict:
+...
+        data = json.loads(reply)
+...
+    passed, reason = data.get("pass"), data.get("reason")
+    if not isinstance(passed, bool):  # "true" (a string) or 1 is not a verdict
+        raise JudgeError(f'"pass" must be true or false, got {passed!r}')
+```
+
+**In the eval: this run's tool results are the evidence, and an error is a fail.**
+
+[`src/agent_from_scratch/shared/evals.py#L105-L118`](src/agent_from_scratch/shared/evals.py#L105-L118)
+
+```python
+def grade_with_judge(judge: Judge, task: Task, result: AgentResult) -> list[str]:
+...
+    evidence = "\n".join(f"{c.name}({c.arguments}) -> {c.result}" for c in result.tool_calls)
+    try:
+        verdict = judge.grade(task.input, evidence, result.answer, task.judge_criterion or "")
+    except JudgeError:
+        return ["judge error (counted as a fail, never a pass)"]
+    return [] if verdict.passed else ["judge: fail"]
+```
+
+**Calibration: count both ways a grader is wrong.**
+
+[`src/agent_from_scratch/shared/evals.py#L193-L203`](src/agent_from_scratch/shared/evals.py#L193-L203)
+
+```python
+def calibrate(labels: list[bool], verdicts: list[bool | None]) -> Calibration:
+...
+        false_passes=sum(y is False and v is True for y, v in pairs),
+        false_fails=sum(y is True and v is False for y, v in pairs),
+        errors=sum(v is None for _, v in pairs),
+```
+
+**Why it matters:** a lenient parser ("does the reply contain true?") or treating an error as a
+pass would turn a broken judge into a perfect score. The judge reads the same tool results the
+agent had, so it can tell an admitted "not found" from an invented number. And the false-pass
+rate, not agreement, says how many failures a grader hides.
+**Break it:** in `grade_with_judge`, return `[]` on `JudgeError`. Stop Ollama mid-run: every
+`not_in_notes` run now "passes".

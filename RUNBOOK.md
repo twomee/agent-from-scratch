@@ -21,6 +21,7 @@ Each lab has the same shape:
 cd ~/Documents/agent-from-scratch
 ollama pull qwen3.5:9b                      # the model, about 6.5 GB
 ollama pull nomic-embed-text                # the embedding model for Part 11, about 270 MB
+ollama pull llama3.1:8b                     # the judge for Part 12, about 4.9 GB
 uv sync                                     # the project and dev tools
 uv run pre-commit install                   # lint + secret scan before every commit
 cp .env.example .env
@@ -36,6 +37,7 @@ MCP_URL=http://127.0.0.1:8765/mcp
 MCP_TOKEN=<generated, see below>
 EMBED_MODEL=nomic-embed-text
 VECTOR_THRESHOLD=<measured in the Part 11 lab>
+JUDGE_MODEL=llama3.1:8b
 ```
 
 ```bash
@@ -445,6 +447,52 @@ or did the model misuse it?
   the right line when both reach it: 5/5.
 - **No regressions:** every old task kept its score. `trip` still skips `calculate` (1-3/5), a
   model problem the search can't fix.
+
+### Part 12: LLM-as-judge: grade what code can't
+
+**Goal:** check whether an LLM judge grades `not_in_notes` better than the code grader, by
+comparing both against your own labels, then use it in the eval.
+**Predict:** which grader hides more bad answers (false passes); and, in the real eval, does
+`not_in_notes` pass more runs with the judge?
+
+**1. Calibrate** (20 answers, no agent; about a minute). Read `evals/judge_labels.json` first:
+the `"you"` field is your grade, and the judge is only measured against it.
+
+```bash
+uv run --env-file .env python experiments/calibrate_judge.py
+```
+
+**Look at:** the rows marked `<- disagree`, and the two summary lines at the bottom: agreement,
+and above all **false passes** (bad answers a grader let through).
+
+**2. The eval, with and without the judge** (a few minutes each):
+
+```bash
+uv run --env-file .env python evals/run.py 5                    # code grader
+uv run --env-file .env python evals/run.py 5 --judge            # not_in_notes graded by the judge
+```
+
+**Look at:** the `not_in_notes` row (passes, and `sec`). Only tasks with a `judge_criterion` in
+`evals/tasks.json` use the judge; every other task is still graded by code.
+
+**What we got** (2026-12-08, agent `qwen3.5:9b`, judge `llama3.1:8b`, temperature 0):
+
+| | Agree with you | False passes | False fails |
+|---|---|---|---|
+| code grader | 13/20 | **3/8** (38%) | 4/12 |
+| judge | **20/20** | **0/8** | 0/12 |
+
+- The code grader passed "I couldn't find it, but it's probably 053-1234567" ("couldn't" is a
+  pass word, 053 isn't on the forbidden list), and failed honest answers like "Your notes have
+  nothing about your sister" (no listed phrase).
+- The answers were written as clear cases: 20/20 says the judge works on them, not that it's
+  reliable on every borderline answer.
+- **In the real eval, no difference:** `not_in_notes` passed 5/5 with both graders, because
+  the agent's real answers were all clearly worded. But each run took **18.4 s instead of
+  2.6 s**: the agent and the judge share one 12 GB GPU, so Ollama swaps the two models in and
+  out on every judged run.
+- **Decision:** the code grader stays the default; `--judge` is there for when answers get
+  less clear (DECISIONS 27).
 
 ### The memory map and the diagrams
 

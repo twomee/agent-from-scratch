@@ -1154,7 +1154,7 @@ what to fix.*
 
 ## Part 12: LLM-as-judge: grade what code can't
 
-> Not built yet. When it is, this part gets its RUNBOOK lab and CODE_TOUR section, like the others.
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-12-llm-as-judge-grade-what-code-cant) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-12-llm-as-judge-grade-what-code-cant)
 
 **Goal:** a model that grades answers on fuzzy criteria, **and proof that you can trust it**.
 

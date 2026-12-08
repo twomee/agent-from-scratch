@@ -1,6 +1,6 @@
 # STATUS
 
-_Updated 2026-12-07._
+_Updated 2026-12-08._
 
 ## Where it stands
 
@@ -13,6 +13,10 @@ _Updated 2026-12-07._
   `--search=vector`, 3 new tasks (synonym, paraphrase, trap), a scores script and an ask script.
   On 13 tasks: **keyword 80%, vector 94%** (threshold 0.49, measured on the model's own
   queries); recall@3 71% vs. 100%. The rows below the line are the older 10-task numbers.
+- **Part 12 (LLM-as-judge): built and measured** (2026-12-08). A `llama3.1:8b` judge, strict
+  JSON verdicts, 20 labeled answers: the judge agreed 20/20 and hid 0/8 bad answers; the code
+  grader agreed 13/20 and hid 3/8. In the real eval both gave `not_in_notes` 5/5, the judge ~6x
+  slower, so the code grader stays the default and the judge is `--judge`.
 
 | Step | What | Result |
 |---|---|---|
@@ -31,7 +35,7 @@ _Updated 2026-12-07._
 | `GUIDE.md` | the why, part by part; each part links to its lab and its code |
 | `RUNBOOK.md` | one lab per part: predict, run (full commands), look at, what we got |
 | `CODE_TOUR.md` | the real lines behind each principle (tested: excerpts can't go stale) |
-| `DECISIONS.md` | 24 decisions: since X, chose Y, cost Z |
+| `DECISIONS.md` | 27 decisions: since X, chose Y, cost Z |
 | `docs/part-summaries.pdf` | one card per part, built by `scripts/make_memory_map.py` |
 
 ## Latest numbers (k=5, 10 tasks; ranges across runs)
@@ -50,16 +54,13 @@ The task that stays unreliable: `trip` skips `calculate` in 1-4 of 5 runs, whate
 
 ## Next
 
-1. **Part 11: merge PR #24.** Optional follow-ups: hybrid search (RRF), and an honest tool
-   description for vector search (decision 23).
-2. **LLM-as-judge, calibrated.** A judge prompt as a grader for fuzzy criteria (helpful? honest
-   about missing data?). Hand-label ~20 answers, then measure how often the judge agrees with
-   you before trusting it. ~4-6 h.
-3. **Persistent memory.** Save history and facts to disk (SQLite) and resume after a restart;
+1. **Part 12: merge its PR.** Optional: harder, borderline answers in
+   `evals/judge_labels.json` (half-honest, vague), to test the judge where it can fail.
+2. **Persistent memory.** Save history and facts to disk (SQLite) and resume after a restart;
    compare with LangGraph's checkpointer. ~3-4 h.
-4. **Human-in-the-loop.** Pause before a risky tool, ask the user, resume: in the manual loop,
+3. **Human-in-the-loop.** Pause before a risky tool, ask the user, resume: in the manual loop,
    then as a LangGraph interrupt. ~3-4 h.
-5. **Step 8: deploy on AWS** (continues in the agent-evals repo). The MCP server needs only its
+4. **Step 8: deploy on AWS** (continues in the agent-evals repo). The MCP server needs only its
    token verifier swapped for a Cognito JWT check (`src/agent_from_scratch/mcp_tools/server.py`,
    `StaticTokenVerifier`).
 
