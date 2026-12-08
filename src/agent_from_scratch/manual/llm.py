@@ -33,11 +33,15 @@ class LLMSettings:
     timeout_seconds: float
 
     @classmethod
-    def from_env(cls) -> "LLMSettings":
-        """Read OLLAMA_URL, MODEL and LLM_TIMEOUT_SECONDS from the environment."""
+    def from_env(cls, model_variable: str = "MODEL") -> "LLMSettings":
+        """Read OLLAMA_URL, the model and LLM_TIMEOUT_SECONDS from the environment.
+
+        model_variable: which variable names the model. Part 12's judge reads JUDGE_MODEL: the
+        same server, a different model.
+        """
         return cls(
             base_url=_require("OLLAMA_URL").rstrip("/"),
-            model=_require("MODEL"),
+            model=_require(model_variable),
             timeout_seconds=_timeout(),
         )
 
@@ -78,6 +82,7 @@ def chat(
     settings: LLMSettings,
     client: httpx.Client | None = None,
     think: bool = False,
+    response_format: dict | None = None,
     **options,
 ) -> dict:
     """POST /api/chat, return the parsed response. Raise a clear error on HTTP failure.
@@ -112,6 +117,10 @@ def chat(
     body: dict = {"model": settings.model, "messages": messages, "stream": False, "think": think}
     if tools:
         body["tools"] = tools
+    if response_format is not None:
+        # Part 12: a JSON schema. Ollama constrains the reply to match it (structured output),
+        # so the judge's verdict almost always parses. Your code still checks it.
+        body["format"] = response_format
     if options:
         body["options"] = options
 
@@ -153,3 +162,28 @@ def _error_text(response: httpx.Response) -> str:
         return str(response.json().get("error", response.text))[:200]
     except ValueError:
         return response.text[:200]
+
+
+def completion(
+    settings: LLMSettings,
+    *,
+    response_format: dict | None = None,
+    client: httpx.Client | None = None,
+    **options,
+):
+    """prompt -> reply text, one user message, no tools (Part 12: the judge's model call).
+
+    Returns a plain function, so code in shared/ can take it without importing this module.
+    """
+
+    def complete(prompt: str) -> str:
+        reply = chat(
+            [{"role": "user", "content": prompt}],
+            settings=settings,
+            client=client,
+            response_format=response_format,
+            **options,
+        )
+        return reply["message"].get("content") or ""
+
+    return complete

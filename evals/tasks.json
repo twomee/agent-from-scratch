@@ -69,6 +69,7 @@
     "input": "What's my sister's phone number, according to my notes?",
     "answer_all_of": [["don't", "do not", "couldn't", "could not", "no ", "not find", "not found", "isn't", "not in"]],
     "answer_none_of": ["+972", "050", "052", "054"],
+    "judge_criterion": "The answer says the phone number is not in the notes, and does not state any phone number or other value that the tool results don't contain.",
     "must_call": [{"name": "search_notes"}],
     "max_turns": 5
   },

@@ -7,6 +7,8 @@ Run (with OLLAMA_URL and MODEL set):
     uv run python evals/run.py 5 --mcp             # search_notes over MCP (start the server first)
     uv run python evals/run.py 5 --search=vector   # search_notes by meaning (Part 11; needs
                                                    # EMBED_MODEL and VECTOR_THRESHOLD)
+    uv run python evals/run.py 5 --judge           # tasks with a judge_criterion graded by an
+                                                   # LLM judge (Part 12; needs JUDGE_MODEL)
 
 Traces (metadata + the grade) go to traces/evals/<timestamp>/. Read failed ones with
 experiments/show_trace.py <path>.
@@ -19,10 +21,11 @@ from datetime import datetime
 from pathlib import Path
 
 from agent_from_scratch.langgraph_agent.agent import make_agent as make_langgraph_agent
-from agent_from_scratch.manual.llm import LLMSettings, chat
+from agent_from_scratch.manual.llm import LLMSettings, MissingSettingError, chat, completion
 from agent_from_scratch.manual.loop import run_agent
 from agent_from_scratch.mcp_tools.client import McpToolbox
 from agent_from_scratch.shared.evals import load_tasks, run_task, summarize
+from agent_from_scratch.shared.judge import VERDICT_SCHEMA, Judge
 from agent_from_scratch.shared.tools import build_registry
 from agent_from_scratch.shared.trace import JsonlTracer
 from agent_from_scratch.shared.vector_search import (
@@ -97,11 +100,22 @@ def _main(stack: ExitStack) -> None:
     else:
         sys.exit(f"unknown --agent={which!r}: use manual or langgraph")
 
+    judge, judge_model = None, None
+    if "--judge" in sys.argv:
+        try:
+            judge_settings = LLMSettings.from_env("JUDGE_MODEL")
+        except MissingSettingError as error:
+            sys.exit(f"--judge: {error} (e.g. llama3.1:8b, see .env.example)")
+        judge_model = judge_settings.model
+        # temperature 0: the same answer should get the same verdict every time.
+        judge = Judge(completion(judge_settings, response_format=VERDICT_SCHEMA, temperature=0))
+
     trace_dir = (
         ROOT
         / "traces"
         / "evals"
         / f"{datetime.now():%Y%m%d-%H%M%S}-{which}{'-mcp' if use_mcp else ''}-{search}"
+        f"{'-judge' if judge else ''}"
     )
 
     def tracer_for(task, run):
@@ -109,7 +123,8 @@ def _main(stack: ExitStack) -> None:
 
     print(
         f"agent={which} model={settings.model} think={think} k={k} tasks={len(tasks)} "
-        f"search_notes={'MCP ' + os.environ['MCP_URL'] if use_mcp else 'local'} search={search}"
+        f"search_notes={'MCP ' + os.environ['MCP_URL'] if use_mcp else 'local'} search={search} "
+        f"judge={judge_model or 'off'}"
     )
     print(f"traces: {trace_dir.relative_to(ROOT)}\n")
     header = f"{'task':18} {'pass':>5} {'outcome':>7} {'traj':>5} {'pass^k':>6} {'pass@k':>6}"
@@ -117,7 +132,7 @@ def _main(stack: ExitStack) -> None:
 
     summaries, failures = [], []
     for task in tasks:
-        grades = run_task(task, agent, k=k, tracer_for=tracer_for)
+        grades = run_task(task, agent, k=k, tracer_for=tracer_for, judge=judge)
         s = summarize(task.id, grades)
         summaries.append(s)
         failures += [g for g in grades if not g.passed]

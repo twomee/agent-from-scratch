@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from math import comb
 from pathlib import Path
 
+from agent_from_scratch.shared.judge import Judge, JudgeError
 from agent_from_scratch.shared.result import AgentResult
 from agent_from_scratch.shared.trace import NullTracer, Tracer
 
@@ -48,6 +49,9 @@ class Task:
     max_turns: int | None = None
     max_tool_calls: int | None = None
     no_failed_calls: bool = True
+    # Part 12: grade the answer's MEANING with an LLM judge instead of answer_all_of/none_of,
+    # when the eval runs with a judge. Without one, the code fields still grade it.
+    judge_criterion: str | None = None
 
 
 _TASK_KEYS = {
@@ -60,6 +64,7 @@ _TASK_KEYS = {
     "max_turns",
     "max_tool_calls",
     "no_failed_calls",
+    "judge_criterion",
 }
 
 
@@ -95,6 +100,22 @@ def grade_outcome(task: Task, answer: str | None) -> list[str]:
     ]
     problems += [f"contains {bad!r}" for bad in task.answer_none_of if bad.lower() in text]
     return problems
+
+
+def grade_with_judge(judge: Judge, task: Task, result: AgentResult) -> list[str]:
+    """The outcome, graded by meaning. The evidence is what the tools returned in THIS run.
+
+    The problems say only "judge: fail", never the judge's reason: the reason can quote the
+    answer, and the trace stays metadata-only (Part 7).
+    """
+    if result.answer is None:
+        return ["no answer"]
+    evidence = "\n".join(f"{c.name}({c.arguments}) -> {c.result}" for c in result.tool_calls)
+    try:
+        verdict = judge.grade(task.input, evidence, result.answer, task.judge_criterion or "")
+    except JudgeError:
+        return ["judge error (counted as a fail, never a pass)"]
+    return [] if verdict.passed else ["judge: fail"]
 
 
 def grade_trajectory(task: Task, result: AgentResult) -> list[str]:
@@ -149,6 +170,38 @@ def recall_at_k(ranks: list[int | None], k: int) -> float:
     if not ranks:
         raise ValueError("no questions to measure")
     return sum(r is not None and r <= k for r in ranks) / len(ranks)
+
+
+# ---------------------------------------------------------------- grader calibration (Part 12)
+@dataclass(frozen=True)
+class Calibration:
+    """A grader's verdicts against your hand labels (True = pass)."""
+
+    answers: int
+    agree: int
+    false_passes: int  # you said fail, the grader said pass: a failure it HIDES
+    false_fails: int  # you said pass, the grader said fail: a good answer it flags
+    errors: int  # no verdict (unparseable reply): never counted as a pass
+    bad_answers: int  # how many you labeled fail
+
+    @property
+    def false_pass_rate(self) -> float:
+        """Of the answers that should fail, how many got through. The number to decide on."""
+        return self.false_passes / self.bad_answers if self.bad_answers else 0.0
+
+
+def calibrate(labels: list[bool], verdicts: list[bool | None]) -> Calibration:
+    if len(labels) != len(verdicts) or not labels:
+        raise ValueError("need one verdict per label, and at least one")
+    pairs = list(zip(labels, verdicts, strict=True))
+    return Calibration(
+        answers=len(pairs),
+        agree=sum(v is not None and v == y for y, v in pairs),
+        false_passes=sum(y is False and v is True for y, v in pairs),
+        false_fails=sum(y is True and v is False for y, v in pairs),
+        errors=sum(v is None for _, v in pairs),
+        bad_answers=sum(not y for y in labels),
+    )
 
 
 @dataclass(frozen=True)
@@ -219,8 +272,12 @@ def run_task(
     k: int,
     tracer_for: TracerFactory | None = None,
     clock: Callable[[], float] = time.perf_counter,
+    judge: Judge | None = None,
 ) -> list[RunGrade]:
-    """Run one task k times, grade each run, and record each verdict in its trace."""
+    """Run one task k times, grade each run, and record each verdict in its trace.
+
+    judge (Part 12): when given, tasks with a judge_criterion are graded by meaning.
+    """
     grades = []
     for run in range(1, k + 1):
         tracer = tracer_for(task, run) if tracer_for else NullTracer()
@@ -230,7 +287,11 @@ def run_task(
         seconds = clock() - started
         grade = RunGrade(
             task_id=task.id,
-            outcome_problems=grade_outcome(task, result.answer),
+            outcome_problems=(
+                grade_with_judge(judge, task, result)
+                if judge and task.judge_criterion
+                else grade_outcome(task, result.answer)
+            ),
             trajectory_problems=grade_trajectory(task, result),
             stop_reason=result.stop_reason,
             turns=result.turns,
