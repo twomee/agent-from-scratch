@@ -1168,9 +1168,9 @@ what to fix.*
 
 ### Learn
 
-![Calibrate before you trust: you and the judge grade the same answers, and the disagreements show which way it errs.](docs/diagrams/part-12-judge-calibration.png)
-*Calibrate before you trust: you and the judge grade the same answers, and the disagreements
-show which way it errs.*
+![1. Grade: the run's question, tool results and answer go to the judge, which returns pass or fail with a reason. 2. Calibrate: you and the judge grade the same 20 answers; compare to find false passes.](docs/diagrams/part-12-judge-calibration.png)
+*1. Grade: the judge reads the run's text (it calls no tools). 2. Calibrate: you and the judge
+grade the same answers, then compare.*
 
 **The problem: your own grader is wrong both ways.** The `not_in_notes` task asks "What's my
 sister's phone number, according to my notes?". There is none. The code grader in

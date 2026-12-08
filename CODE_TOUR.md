@@ -12,14 +12,14 @@ Read it with [GUIDE.md](GUIDE.md) (the why) and [RUNBOOK.md](RUNBOOK.md) (how to
 
 **Principle:** fail fast on missing identities; default only the knobs.
 
-[`src/agent_from_scratch/manual/llm.py#L36-L58`](src/agent_from_scratch/manual/llm.py#L36-L58)
+[`src/agent_from_scratch/manual/llm.py#L36-L62`](src/agent_from_scratch/manual/llm.py#L36-L62)
 
 ```python
-    def from_env(cls) -> "LLMSettings":
-        """Read OLLAMA_URL, MODEL and LLM_TIMEOUT_SECONDS from the environment."""
+    def from_env(cls, model_variable: str = "MODEL") -> "LLMSettings":
+...
         return cls(
             base_url=_require("OLLAMA_URL").rstrip("/"),
-            model=_require("MODEL"),
+            model=_require(model_variable),
             timeout_seconds=_timeout(),
         )
 ...
@@ -45,7 +45,7 @@ A default model would run, against the wrong model, with no error at all.
 **Principle:** one POST, the whole message list in, one message out; every failure becomes one
 typed error.
 
-[`src/agent_from_scratch/manual/llm.py#L112-L146`](src/agent_from_scratch/manual/llm.py#L112-L146)
+[`src/agent_from_scratch/manual/llm.py#L117-L155`](src/agent_from_scratch/manual/llm.py#L117-L155)
 
 ```python
     body: dict = {"model": settings.model, "messages": messages, "stream": False, "think": think}
@@ -237,7 +237,7 @@ permanent ones stop at once.
                 text = f"error: invalid arguments for {name}: " + "; ".join(problems)
 ```
 
-[`src/agent_from_scratch/manual/llm.py#L135-L140`](src/agent_from_scratch/manual/llm.py#L135-L140)
+[`src/agent_from_scratch/manual/llm.py#L144-L149`](src/agent_from_scratch/manual/llm.py#L144-L149)
 and [`src/agent_from_scratch/manual/retry.py#L29-L36`](src/agent_from_scratch/manual/retry.py#L29-L36)
 
 ```python
