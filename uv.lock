@@ -10,18 +10,23 @@ resolution-markers = [
 
 [[package]]
 name = "agent-from-scratch"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
+    { name = "mcp" },
+]
+
+[package.optional-dependencies]
+langgraph = [
     { name = "langchain-ollama" },
     { name = "langgraph" },
     { name = "langgraph-checkpoint-sqlite" },
-    { name = "mcp" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "agent-from-scratch", extra = ["langgraph"] },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -32,14 +37,16 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.29.0" },
-    { name = "langchain-ollama", specifier = ">=1.2.0" },
-    { name = "langgraph", specifier = ">=1.2.25" },
-    { name = "langgraph-checkpoint-sqlite", specifier = ">=3.1.3" },
+    { name = "langchain-ollama", marker = "extra == 'langgraph'", specifier = ">=1.2.0" },
+    { name = "langgraph", marker = "extra == 'langgraph'", specifier = ">=1.2.25" },
+    { name = "langgraph-checkpoint-sqlite", marker = "extra == 'langgraph'", specifier = ">=3.1.3" },
     { name = "mcp", specifier = ">=2.3.0" },
 ]
+provides-extras = ["langgraph"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "agent-from-scratch", extras = ["langgraph"] },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
