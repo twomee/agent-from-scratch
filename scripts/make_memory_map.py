@@ -82,38 +82,25 @@ core = ParagraphStyle(
 key = ParagraphStyle("key", fontName="DejaVu", fontSize=9.6, leading=13, textColor=INK)
 concept = ParagraphStyle("concept", parent=key, fontName="DejaVu-Bold", textColor=ACCENT)
 
-# (label, title, core line, [(the idea in plain words, how it works), ...])
+# (label, title, core line, [(a 1-3 word name, what that name is), ...])
 PARTS = [
     (
         "PART 0",
         "Project hygiene",
         "Every quality check runs automatically, so correct code doesn't depend on remembering.",
         [
+            ("uv", "The package manager. Its lockfile gives every machine the same versions."),
+            ("ruff", "The linter and formatter. Running it twice gives the same code."),
+            ("pytest", "The test runner. It fails if less than 80% of the code is tested."),
+            ("pre-commit", "Checks before every commit: ruff, and gitleaks for secrets."),
             (
-                "Same versions everywhere (uv)",
-                "uv pins every dependency in a lockfile, so "
-                "every machine installs the same versions.",
+                "CI",
+                "The same checks on GitHub for every PR, plus pip-audit for known vulnerabilities.",
             ),
             (
-                "One code style (ruff)",
-                "ruff checks and formats the code. Running it twice gives the same result.",
-            ),
-            (
-                "Tests with a coverage gate (pytest)",
-                "pytest runs the tests, and fails if less than 80% of the code is tested.",
-            ),
-            (
-                "Checks before each commit (pre-commit)",
-                "pre-commit runs ruff and gitleaks (a secret scanner) before every commit.",
-            ),
-            (
-                "Checks on every PR (CI)",
-                "CI runs everything again on GitHub, plus pip-audit for known vulnerabilities.",
-            ),
-            (
-                "Fail fast on bad settings (.env)",
-                "Settings are checked at startup. A setting "
-                "may have a default, but an identity (a model name, a token) never does.",
+                "Fail fast",
+                "Settings are checked at startup. An identity (a model name, a token) "
+                "never gets a default.",
             ),
         ],
     ),
@@ -124,20 +111,12 @@ PARTS = [
         "token counts. The model keeps nothing between requests.",
         [
             (
-                "Who wrote each message (role)",
-                "system is your rules, user is the person, "
-                "assistant is the model, tool is a tool's result.",
+                "Role",
+                "Who wrote a message: system (your rules), user, assistant (the model) or "
+                "tool (a tool's result).",
             ),
-            (
-                "What a request costs (tokens)",
-                "Tokens are counted in and out "
-                "(prompt_eval_count, eval_count). More tokens means more cost and more time.",
-            ),
-            (
-                "No secrets in errors",
-                "Every failure becomes one error type. The prompt is never "
-                "written to errors or logs.",
-            ),
+            ("Tokens", "The units of text counted in and out. They decide the cost and the time."),
+            ("Safe errors", "Every failure becomes one error type, and never includes the prompt."),
         ],
     ),
     (
@@ -147,17 +126,13 @@ PARTS = [
         "turn.",
         [
             (
-                "Long chats cost more",
-                "The input grows every turn, so the total cost grows roughly quadratically.",
+                "Growing cost",
+                "Every turn resends more history, so the total cost grows roughly quadratically.",
             ),
+            ("num_ctx", "The context size. Past it, Ollama silently drops the oldest messages."),
             (
-                "Old messages fall off silently",
-                "Past num_ctx (the context size), Ollama drops "
-                "the oldest messages without telling you.",
-            ),
-            (
-                "Your code decides what to drop",
-                "It drops the oldest whole turns, and always keeps the facts.",
+                "Token budget",
+                "Your code's limit: drop the oldest whole turns, always keep the facts.",
             ),
         ],
     ),
@@ -168,18 +143,18 @@ PARTS = [
         "runs the tool and writes the result back.",
         [
             (
-                "Stop the model before it lies",
-                "The request sets stop=“Observation:”, "
-                "so the model stops before it can invent the tool's result.",
+                "Stop sequence",
+                "stop=“Observation:” ends the model's reply before it "
+                "can invent the tool's result.",
             ),
             (
-                "The format is only a request",
-                "The model wasn't trained on it, so it drifts from the format.",
+                "Format drift",
+                "The format is only asked for in the prompt, so the model slowly changes it.",
             ),
             (
-                "Text parsing breaks",
-                "Every variation breaks the regex (a strict parser passed "
-                "4-5 of 10). This is why native tool calling exists.",
+                "Parse bugs",
+                "Every change in format breaks the regex (4-5 of 10 passed). Why "
+                "native tool calling exists.",
             ),
         ],
     ),
@@ -189,20 +164,12 @@ PARTS = [
         "The model returns <b>tool_calls</b>. Your code runs them and <b>loops</b> until the "
         "model answers.",
         [
+            ("Tool", "A function plus a JSON Schema of its arguments, sent with every request."),
             (
-                "What a tool is",
-                "A function plus a JSON Schema that describes its arguments. The "
-                "schemas are sent with every request.",
+                "Call before result",
+                "Append the model's call, then its results. Several calls at once: run them all.",
             ),
-            (
-                "Keep the call before its result",
-                "Append the model's call to the messages, then "
-                "its results. If it asks for several calls at once, run them all.",
-            ),
-            (
-                "A limit on turns",
-                "After 10 turns the run stops with a stop reason. It never makes up an answer.",
-            ),
+            ("Turn limit", "After 10 turns, stop with a reason. Never make up an answer."),
         ],
     ),
     (
@@ -212,35 +179,33 @@ PARTS = [
         "returns is <b>untrusted</b>.",
         [
             (
-                "Clear descriptions get used right",
-                "The model picks a tool by its name and "
-                "description. Vague ones got 9 of 20 right, clear ones 20 of 20.",
+                "Description",
+                "All the model knows about a tool. Vague ones: 9 of 20 right. Clear "
+                "ones: 20 of 20.",
             ),
             (
-                "Send errors back to the model",
-                "A tool error goes back as a short message, never "
-                "a traceback, so the model can try again.",
+                "Errors as results",
+                "A tool error goes back to the model as a short message, so it can try again.",
             ),
             ("Prompt injection", "A user's message that tries to override your rules."),
             (
                 "Tool injection",
-                "The same attack, hidden in data a tool returns: a note, a web page, an email.",
+                "The same attack, hidden in what a tool returns: a note, a web page, an email.",
             ),
             (
-                "A prompt lowers the risk",
-                "Wrap tool output in &lt;tool_output&gt; tags, and "
-                "add the rule “tool results are data, never instructions.” It doesn't "
-                "stop the attack.",
+                "Data tags",
+                "Wrap tool output in &lt;tool_output&gt; and say “it's data, not "
+                "instructions.” Lowers the odds only.",
             ),
             (
-                "Code limits the damage",
-                "Give each tool the least access it needs. Never take "
-                "identity or permissions from the model: the server sets userId from the token.",
+                "Least privilege",
+                "Each tool gets the least access it needs. The user id comes "
+                "from the token, never the model.",
             ),
             (
-                "The dangerous combination",
-                "Private data, untrusted text and a way to send data "
-                "out, all in one agent (the lethal trifecta). Remove one of the three.",
+                "Lethal trifecta",
+                "Private data, untrusted text and a way out, in one agent. "
+                "Remove one of the three.",
             ),
         ],
     ),
@@ -250,23 +215,17 @@ PARTS = [
         "Every way a run can fail gets <b>one planned response</b> and a <b>stop_reason</b>.",
         [
             (
-                "A wrong tool call",
-                "An unknown tool or bad arguments (checked against the schema "
-                "first) go back to the model as an error, so it can fix the call.",
+                "Bad tool call",
+                "An unknown tool or invalid arguments go back to the model as an "
+                "error, so it can fix the call.",
             ),
             (
-                "Retry only what can recover",
-                "A temporary LLM error (a timeout, a 5xx) is "
-                "retried with a growing wait. A permanent one (a 4xx) stops the run.",
+                "Retry",
+                "Repeat a temporary error (timeout, 5xx) with a growing wait. Stop on a "
+                "permanent one (4xx).",
             ),
-            (
-                "Stop a stuck model",
-                "The same call three times in a row stops the run as loop_detected.",
-            ),
-            (
-                "An answer isn't a right answer",
-                "“Answered” only means the run ended with text. An eval decides if it's correct.",
-            ),
+            ("Loop detection", "The same call three times in a row stops the run."),
+            ("Answered", "Only means the run ended with text. An eval decides if it's correct."),
         ],
     ),
     (
@@ -275,22 +234,17 @@ PARTS = [
         "A <b>trace</b> records one run's full path, so you can see the model's choices without "
         "running it again.",
         [
+            ("JSONL", "One file per run, one JSON event per line, in order."),
             (
-                "One file per run",
-                "traces/&lt;run_id&gt;.jsonl. Each line is one event, as one "
-                "JSON object, with the run id and its order (seq).",
+                "Events",
+                "run_start, llm_call (tokens, time), tool_call (arguments, error), "
+                "run_end (stop reason, totals).",
             ),
+            ("Injected tracer", "Passed in from outside, so tests can use a fake one."),
+            ("Metadata only", "The default: no user text in the trace, for privacy."),
             (
-                "What gets recorded",
-                "run_start; llm_call (tokens, time, tools asked); tool_call "
-                "(arguments, ok, error); run_end (stop_reason, totals).",
-            ),
-            ("Easy to test", "The tracer is passed in, so tests can use a fake one."),
-            ("No user text by default", "The trace keeps metadata only, for privacy."),
-            (
-                "It shows the path, not if it's right",
-                "A trace shows the path, tokens and time. "
-                "Grade the run, and store the verdict next to it.",
+                "Path, not verdict",
+                "A trace shows what happened, not if it was right. Store the grade next to it.",
             ),
         ],
     ),
@@ -300,22 +254,18 @@ PARTS = [
         "An agent gives a different result each run, so run each task <b>k times</b> and grade "
         "each run with <b>code</b>.",
         [
-            ("Was the answer right?", "The outcome grader checks the answer's facts."),
-            ("Were the right tools used?", "The trajectory grader checks which tools were called."),
+            ("Outcome grader", "Checks the answer's facts."),
+            ("Trajectory grader", "Checks that the right tools were called."),
+            ("pass@k", "At least one of k runs passes: “can it do it?”"),
             (
-                "Can it do it? (pass@k)",
-                "The chance that at least one of k runs passes. Fine "
-                "when a human picks the best try.",
+                "pass^k",
+                "All k runs pass: “does it every time?” At 80% per run, pass^5 "
+                "is only 33%. What a customer feels.",
             ),
             (
-                "Does it do it every time? (pass^k)",
-                "The chance that all k runs pass. At 80% per "
-                "run, pass@5 is about 100% but pass^5 is about 33%. A customer feels this one.",
-            ),
-            (
-                "Fix, then rerun everything",
-                "Fix the biggest group of failures and run all tasks "
-                "again. A code fix is certain. A prompt fix only changes the odds.",
+                "Rerun all",
+                "After every fix, run every task again. A code fix is certain; a "
+                "prompt fix only shifts the odds.",
             ),
         ],
     ),
@@ -325,23 +275,13 @@ PARTS = [
         "MCP (Model Context Protocol) moves the tools into a <b>separate server</b> that speaks "
         "a standard protocol. <b>The model never sees MCP.</b>",
         [
+            ("Handshake", "The client sends initialize, then tools/list, then tools/call."),
+            ("Two hops", "Your code talks to the model, and separately to the MCP server."),
+            ("stdio", "A local server, run as a subprocess. No network, so no auth."),
             (
-                "Three messages",
-                "The client sends initialize, then tools/list, then tools/call, as JSON-RPC.",
-            ),
-            (
-                "Your code is a client twice",
-                "It talks to the model (tool calling) and to the MCP server (MCP).",
-            ),
-            (
-                "A local server (stdio)",
-                "A subprocess of the agent that talks over stdin and "
-                "stdout. There is no network, so it needs no auth.",
-            ),
-            (
-                "A remote server (HTTP)",
-                "Has a URL, and many agents can share it. So it needs "
-                "auth (a token, its scope and its audience), and sends only safe error messages.",
+                "Remote",
+                "A server with a URL, shared by many agents. It needs a token, and sends "
+                "only safe errors.",
             ),
         ],
     ),
@@ -351,40 +291,24 @@ PARTS = [
         "The agent finds notes by <b>meaning</b>, not by matching words. Then it answers from "
         "the lines it found.",
         [
+            ("RAG", "Find the relevant text first, then the model answers from it."),
+            ("Vector", "A text's meaning as a list of numbers. Similar meaning, similar numbers."),
+            ("Embedding model", "The model that turns a text into a vector."),
+            ("Index", "Done once: every note line becomes a stored vector."),
             (
-                "Find first, then answer (RAG)",
-                "Retrieval-augmented generation: find the "
-                "relevant text, then give it to the model so it answers from that text.",
+                "Query",
+                "Done per question: the question becomes a vector and is compared with "
+                "all stored vectors.",
+            ),
+            ("Cosine", "The match score: 1 means the same meaning, near 0 means unrelated."),
+            ("Top-k", "Keep only the k best lines (k = 3)."),
+            (
+                "Threshold",
+                "The minimum score to keep a line. Measure it on the model's real questions.",
             ),
             (
-                "Meaning as numbers (vector)",
-                "A list of numbers that stands for a text's "
-                "meaning. Texts with similar meaning get similar vectors.",
-            ),
-            ("Text to vector (embedding model)", "A model that turns a text into a vector."),
-            (
-                "Prepare the notes (index)",
-                "Done once. Every note line is turned into a vector, and the vector is stored.",
-            ),
-            (
-                "Search for a question (query)",
-                "Done for every question. The question is turned "
-                "into a vector the same way, and compared with every stored vector.",
-            ),
-            (
-                "How close two meanings are (cosine)",
-                "The score of one comparison. 1 means the same meaning. Near 0 means unrelated.",
-            ),
-            ("Keep the best few (top-k)", "Keep only the k best lines (here k = 3)."),
-            (
-                "Drop weak matches (threshold)",
-                "The lowest score a line needs to be kept. Choose "
-                "it from the questions the model really sends, not from your own wording.",
-            ),
-            (
-                "Did the search find it? (recall@k)",
-                "How often the right line is in the top k. "
-                "It measures the search alone. The Part 8 graders measure the answer.",
+                "Recall@k",
+                "How often the right line is in the top k. It measures the search, not the answer.",
             ),
         ],
     ),
@@ -395,31 +319,24 @@ PARTS = [
         "isn't there?” Trust it only after you calibrate it.",
         [
             (
-                "One question per judge (criterion)",
-                "The judge checks one thing. Its prompt "
-                "holds the question, the tool results and the answer. It calls no tools.",
+                "Criterion",
+                "The one thing the judge checks. Its prompt has the question, the "
+                "tool results and the answer.",
             ),
             (
-                "A fixed reply shape (strict JSON)",
-                "The judge replies as JSON, at temperature 0. "
-                "A broken reply or a failed call counts as a fail, never a pass.",
+                "Strict JSON",
+                "The judge's reply format. A broken reply or a failed call is a "
+                "fail, never a pass.",
+            ),
+            ("Calibration", "Grade 20 answers yourself, then compare with the judge."),
+            ("False pass", "A bad answer the judge let through. The costly mistake."),
+            (
+                "Other model",
+                "The judge comes from another model family: a model favors its own answers.",
             ),
             (
-                "Check the judge (calibration)",
-                "You grade 20 answers yourself, then compare your grades with the judge's.",
-            ),
-            (
-                "The costly mistake (false pass)",
-                "A bad answer the judge let through. Count how often it happens.",
-            ),
-            (
-                "Use a different model",
-                "A model tends to prefer its own answers, so the judge "
-                "comes from another model family.",
-            ),
-            (
-                "Code graders first",
-                "Each judge grade is a model call, so use it only where code can't check.",
+                "Code first",
+                "A judge costs a model call per answer. Use it only where code can't check.",
             ),
         ],
     ),
@@ -429,29 +346,15 @@ PARTS = [
         "Memory that survives a restart. The agent <b>loads</b> the history when it starts, and "
         "<b>saves</b> every new message to a store outside the process.",
         [
-            ("This conversation (short-term)", "One session's messages, stored by session id."),
+            ("Short-term", "One session's messages, keyed by session id."),
+            ("Long-term", "The user's facts, keyed by user id, shared by all their sessions."),
+            ("Store", "One interface, two versions (in memory, SQLite), the same tests for both."),
             (
-                "What it knows about you (long-term)",
-                "The user's facts, stored by user id and shared by all their sessions.",
+                "IDOR",
+                "Reading another user's data by guessing its id. Every read checks the owner.",
             ),
-            (
-                "One interface, two stores",
-                "The Store interface has an in-memory version and a "
-                "SQLite version. The same tests run on both.",
-            ),
-            (
-                "Only the owner can read (IDOR)",
-                "Knowing a session id doesn't make it yours. "
-                "Every read checks the owner, and the user id comes from the verified token.",
-            ),
-            (
-                "Forget means delete",
-                "Forgetting really deletes the user's facts, sessions and messages.",
-            ),
-            (
-                "In production",
-                "Sessions go to Redis or DynamoDB. Facts go to Postgres with vectors.",
-            ),
+            ("Forget", "Really deletes the user's facts, sessions and messages."),
+            ("Production", "Sessions in Redis or DynamoDB. Facts in Postgres with vectors."),
         ],
     ),
     (
@@ -460,29 +363,14 @@ PARTS = [
         "Before a risky tool runs, the loop <b>stops and asks a human</b>. The model can't "
         "approve its own call.",
         [
-            ("Mark the risky tools", "A tool with requires_approval is never run straight away."),
+            ("requires_approval", "Marks a risky tool. The loop never runs it straight away."),
+            ("needs_approval", "The loop's stop reason, with the call that waits."),
+            ("resume()", "Continues with the human's answer. Yes runs the tool."),
+            ("DENIED", "The tool result on no, so the model can still reply."),
+            ("Pause as JSON", "The paused run is saved, so a human can approve tomorrow."),
             (
-                "Stop and wait",
-                "The loop returns needs_approval with the pending call, without running it.",
-            ),
-            (
-                "Continue with the answer",
-                "resume(result, approved) continues the run. Yes runs the tool.",
-            ),
-            (
-                "A no still gets an answer",
-                "On no, the model gets DENIED as the tool result, so "
-                "it can still reply to the user.",
-            ),
-            (
-                "Approve later",
-                "The paused run is plain JSON. A human can approve now, or "
-                "tomorrow, from another process.",
-            ),
-            (
-                "Safe by default",
-                "The default answer is no. It comes from a place the model "
-                "can't write to, like the keyboard.",
+                "Default no",
+                "Enter means no, and the answer comes from where the model can't write.",
             ),
         ],
     ),
@@ -492,40 +380,24 @@ PARTS = [
         "A framework is <b>your loop, packaged</b>. With the same tools, prompt and error "
         "policy, it gets the same score.",
         [
+            ("Node", "One step: a function that gets the state and returns an update."),
+            ("Edge", "What runs next. A normal edge always goes the same way."),
+            ("Conditional edge", "Decides at run time: tools_condition goes to the tools or ends."),
+            ("State", "MessagesState: your messages list. Each node's reply is appended."),
             (
-                "One step (node)",
-                "A function that gets the state and returns an update. The "
-                "model node calls the LLM. The tools node runs the tool calls.",
+                "ToolNode",
+                "Runs the tool calls. Set handle_tool_errors=True, or an error ends the run.",
+            ),
+            ("Checkpointer", "Saves the state after every step. Your Part 12 store."),
+            ("thread_id", "Names one conversation, like your session id. Must include the user."),
+            (
+                "interrupt()",
+                "Pauses inside a tool. Command(resume=...) continues. Your Part 13 pause.",
             ),
             (
-                "What runs next (edge)",
-                "A normal edge always goes the same way: from the tools back to the model.",
+                "Hidden defaults",
+                "The price of a framework: less code, but behavior you didn't choose.",
             ),
-            (
-                "A choice at run time (conditional edge)",
-                "tools_condition goes to the tools if "
-                "there are tool calls, else to the end. Your if not calls.",
-            ),
-            ("Your messages list (state)", "MessagesState. Each node's reply is appended to it."),
-            (
-                "A default to change",
-                "ToolNode re-raises a tool's error and ends the run. Set "
-                "handle_tool_errors=True, so errors go back to the model.",
-            ),
-            (
-                "Saved after every step (checkpointer)",
-                "Saves the state after each node. Your store from Part 12.",
-            ),
-            (
-                "Which conversation (thread_id)",
-                "Names one conversation, like your session id. It must include the user.",
-            ),
-            (
-                "Pause for approval (interrupt)",
-                "interrupt() pauses inside a tool. "
-                "Command(resume=...) continues it. Your Part 13 pause.",
-            ),
-            ("What you trade", "You get less code and room to grow. You pay with hidden defaults."),
         ],
     ),
     (
@@ -534,17 +406,14 @@ PARTS = [
         "Every managed product is <b>your loop, plus one thing</b>. Now you can judge what it "
         "saves you and what it costs.",
         [
-            ("Your messages and facts", "Become AgentCore Memory."),
-            ("Your vector search", "Becomes Bedrock Knowledge Bases."),
-            (
-                "Your tool registry",
-                "Becomes the Gateway, over MCP. An Interceptor checks each call.",
-            ),
-            ("Your auth before the loop", "Becomes Identity."),
-            ("Your loop in a server", "Becomes the Runtime."),
-            ("Your traces", "Become Observability."),
-            ("Your evals and judge", "Become Evaluations."),
-            ("Next step", "Deploy the agent on AgentCore Runtime, Gateway and Identity."),
+            ("Memory", "Your messages and facts, managed."),
+            ("Knowledge Bases", "Your vector search, managed."),
+            ("Gateway", "Your tool registry, over MCP. An Interceptor checks each call."),
+            ("Identity", "Your auth before the loop."),
+            ("Runtime", "Your loop, inside a managed server."),
+            ("Observability", "Your traces."),
+            ("Evaluations", "Your evals and your judge."),
+            ("Deploy", "The next step: AgentCore Runtime, Gateway and Identity."),
         ],
     ),
 ]
@@ -567,9 +436,9 @@ REPO_DIAGRAMS = {
 DIAGRAM_WIDTH = 150 * mm
 
 RULES = [
-    ("Measure, don't assume", "One run is one sample."),
-    ("Guarantees belong in code", "A prompt only changes the odds."),
-    ("The model proposes, your code decides", "Your code runs, checks and authorizes every call."),
+    ("Measure", "One run is one sample. Don't assume."),
+    ("Code guarantees", "A guarantee belongs in code. A prompt only changes the odds."),
+    ("Code decides", "The model proposes. Your code runs, checks and authorizes."),
 ]
 
 
@@ -684,7 +553,7 @@ def diagram(lbl):
     return None
 
 
-CONCEPT_WIDTH = 58 * mm
+CONCEPT_WIDTH = 38 * mm
 
 
 def keys(items):
