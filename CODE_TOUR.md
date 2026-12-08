@@ -84,7 +84,7 @@ hold personal data).
 **Principle:** your code owns the budget: drop the oldest whole turns, keep facts, never start
 with an orphaned reply.
 
-[`src/agent_from_scratch/manual/conversation.py#L114-L134`](src/agent_from_scratch/manual/conversation.py#L114-L134)
+[`src/agent_from_scratch/manual/conversation.py#L123-L143`](src/agent_from_scratch/manual/conversation.py#L123-L143)
 
 ```python
     def _request(self) -> tuple[list[dict], int]:

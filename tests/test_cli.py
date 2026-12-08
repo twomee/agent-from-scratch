@@ -8,7 +8,7 @@ from agent_from_scratch.manual.llm import LLMError
 def run(monkeypatch, capsys):
     """Run the REPL with scripted keyboard input and a fake model; return what it printed."""
 
-    def _run(lines, chat):
+    def _run(lines, chat, argv=()):
         keys = iter(lines)
 
         def fake_input(_prompt):
@@ -21,7 +21,7 @@ def run(monkeypatch, capsys):
         monkeypatch.setenv("MODEL", "m")
         monkeypatch.setattr("builtins.input", fake_input)
         monkeypatch.setattr(cli, "chat", chat)
-        cli.main()
+        cli.main(list(argv))
         return capsys.readouterr().out
 
     return _run
@@ -72,3 +72,53 @@ def test_dropped_turns_are_announced_never_silent(run):
     out = run(["hi", long, "/quit"], answer)
 
     assert "left out the 2 oldest messages" in out
+
+
+# ---------------------------------------------------------------- Part 13: --user, --session
+@pytest.fixture
+def memory_db(tmp_path, monkeypatch):
+    path = tmp_path / "memory.db"
+    monkeypatch.setattr(cli, "MEMORY_DB", path)
+    return path
+
+
+def session_id(out):
+    return out.split("--session ")[1].split()[0]
+
+
+def test_with_a_user_the_session_survives_a_restart(run, memory_db):
+    first = run(["My name is Maya.", "/quit"], answer, ["--user", "maya"])
+    sid = session_id(first)
+
+    again = run(["/quit"], answer, ["--user", "maya", "--session", sid])
+
+    assert f"session {sid} (2 messages, 0 facts loaded)" in again
+
+
+def test_facts_reach_a_new_session(run, memory_db):
+    run(["/remember Name: Maya", "/quit"], answer, ["--user", "maya"])
+
+    out = run(["/facts", "/quit"], answer, ["--user", "maya"])
+
+    assert "(0 messages, 1 facts loaded)" in out
+    assert "- Name: Maya" in out
+
+
+def test_another_user_cannot_open_my_session(run, memory_db):
+    sid = session_id(run(["secret", "/quit"], answer, ["--user", "maya"]))
+
+    with pytest.raises(SystemExit, match="cannot open that session"):
+        run(["/quit"], answer, ["--user", "dana", "--session", sid])
+
+
+def test_forget_deletes_everything_about_the_user(run, memory_db):
+    run(["/remember Name: Maya", "hi", "/forget", "/quit"], answer, ["--user", "maya"])
+
+    out = run(["/facts", "/quit"], answer, ["--user", "maya"])
+
+    assert "(0 messages, 0 facts loaded)" in out
+
+
+def test_a_session_needs_a_user(run):
+    with pytest.raises(SystemExit):
+        run([], answer, ["--session", "s-1"])

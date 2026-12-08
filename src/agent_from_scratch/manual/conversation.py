@@ -102,6 +102,15 @@ class Conversation:
         self.history = []
         self.usage = []
 
+    def forget(self) -> None:
+        """ "Forget everything about me": delete the user's facts, sessions and messages from the
+        store (real deletes), then continue in a fresh, empty session."""
+        self._store.forget(self.user_id)
+        self.session_id = f"s-{uuid.uuid4().hex[:8]}"
+        self.history = self._store.open_session(self.user_id, self.session_id)
+        self.facts = []
+        self.usage = []
+
     def _add(self, message: dict) -> None:
         """Append on every turn, not at quit: a crash or Ctrl+C loses at most this message."""
         self._store.append(self.user_id, self.session_id, message)
