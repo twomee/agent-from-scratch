@@ -148,7 +148,7 @@ STOP = ["Observation:"]  # the model must not write the tool's result itself
 **Principle:** the model asks; your code appends the request, runs every call, appends each
 result, and calls the model again.
 
-[`src/agent_from_scratch/manual/loop.py#L179-L188`](src/agent_from_scratch/manual/loop.py#L179-L188)
+[`src/agent_from_scratch/manual/loop.py#L176-L185`](src/agent_from_scratch/manual/loop.py#L176-L185)
 
 ```python
         # The model's own request goes into the history BEFORE the results: the model is
@@ -162,7 +162,7 @@ result, and calls the model again.
         if stop := _run_calls(calls, result, tools, tracer, turn, guards, decision=None):
 ```
 
-[`src/agent_from_scratch/manual/loop.py#L207-L245`](src/agent_from_scratch/manual/loop.py#L207-L245)
+[`src/agent_from_scratch/manual/loop.py#L204-L242`](src/agent_from_scratch/manual/loop.py#L204-L242)
 
 ```python
     for index, call in enumerate(calls):
@@ -223,7 +223,7 @@ exactly this: 92%).
 **Principle:** every failure has one planned response; temporary LLM errors are retried,
 permanent ones stop at once.
 
-[`src/agent_from_scratch/manual/loop.py#L224-L237`](src/agent_from_scratch/manual/loop.py#L224-L237)
+[`src/agent_from_scratch/manual/loop.py#L221-L234`](src/agent_from_scratch/manual/loop.py#L221-L234)
 
 ```python
         guards.seen[_key(name, arguments)] += 1
@@ -337,7 +337,7 @@ the 14th". pass^k is the number a customer feels.
 
 **Principle:** the same loop, as nodes and edges; the defaults are the difference.
 
-[`src/agent_from_scratch/langgraph_agent/agent.py#L104-L120`](src/agent_from_scratch/langgraph_agent/agent.py#L104-L120)
+[`src/agent_from_scratch/langgraph_agent/agent.py#L123-L139`](src/agent_from_scratch/langgraph_agent/agent.py#L123-L139)
 
 ```python
     bound = model.bind_tools(tools)  # the tool schemas go with every request, like yours
@@ -587,7 +587,7 @@ Every read checks whose it is, and "forget me" is a real delete.
 
 **LangGraph: the checkpointer has no users, so the key must carry one.**
 
-[`src/agent_from_scratch/langgraph_agent/agent.py#L87-L93`](src/agent_from_scratch/langgraph_agent/agent.py#L87-L93)
+[`src/agent_from_scratch/langgraph_agent/agent.py#L106-L112`](src/agent_from_scratch/langgraph_agent/agent.py#L106-L112)
 
 ```python
 def thread_id(user_id: str, session_id: str) -> str:

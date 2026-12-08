@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from agent_from_scratch.manual.llm import LLMError
 from agent_from_scratch.manual.validation import validate
 from agent_from_scratch.shared.result import AgentResult, ToolCallRecord
-from agent_from_scratch.shared.tools import Tool
+from agent_from_scratch.shared.tools import DENIED, Tool
 from agent_from_scratch.shared.trace import NullTracer, Tracer
 
 # llm(messages, tool_schemas) -> Ollama's response dict (llm.chat with settings bound, or a fake).
@@ -119,9 +119,6 @@ def resume(
     )
     _drive(result, llm, tools, max_turns, tracer, decision=approved)
     return _finish(result, tracer, started)
-
-
-DENIED = "denied: the user did not approve this action, so it did not run. Don't retry it."
 
 
 @dataclass

@@ -14,10 +14,13 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from agent_from_scratch.langgraph_agent.agent import (
     _to_result,
     build_graph,
+    delete_note_tool,
     make_tools,
+    resume_graph,
     run_graph,
     thread_id,
 )
+from agent_from_scratch.shared.tools import DENIED
 from agent_from_scratch.shared.trace import JsonlTracer, read_trace
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "agent_from_scratch"
@@ -247,3 +250,52 @@ def test_a_user_id_cannot_forge_another_thread():
 def model_inputs(graph, thread):
     state = graph.get_state({"configurable": {"thread_id": thread}})
     return [m.content for m in state.values.get("messages", [])]
+
+
+# ---------------------------------------------------------------- Part 14: interrupt
+def risky_graph(tmp_path, *replies):
+    (tmp_path / "travel.md").write_text("- Flight.\n", encoding="utf-8")
+    model = ScriptedChatModel(replies=list(replies))
+    tools = [*make_tools(tmp_path), delete_note_tool(tmp_path)]
+    return build_graph(model, tools, checkpointer=InMemorySaver())
+
+
+def test_the_graph_stops_before_deleting(tmp_path):
+    graph = risky_graph(tmp_path, ask("delete_note", file="travel.md"))
+
+    result = run_graph(graph, "Delete my travel notes", thread="u-maya/s-1")
+
+    assert result.stop_reason == "needs_approval"
+    assert str(result.pending) == "delete_note(file='travel.md')"
+    assert (tmp_path / "travel.md").exists()
+
+
+def test_approved_deletes_and_the_model_answers(tmp_path):
+    graph = risky_graph(tmp_path, ask("delete_note", file="travel.md"), say("Deleted."))
+    run_graph(graph, "Delete my travel notes", thread="u-maya/s-1")
+
+    result = resume_graph(graph, True, thread="u-maya/s-1")
+
+    assert not (tmp_path / "travel.md").exists()
+    assert result.answer == "Deleted."
+
+
+def test_denied_keeps_the_note_and_tells_the_model(tmp_path):
+    graph = risky_graph(tmp_path, ask("delete_note", file="travel.md"), say("Kept it."))
+    run_graph(graph, "Delete my travel notes", thread="u-maya/s-1")
+
+    result = resume_graph(graph, False, thread="u-maya/s-1")
+
+    assert (tmp_path / "travel.md").exists()
+    assert result.tool_calls[0].result == DENIED
+
+
+def test_resume_graph_needs_a_real_bool_and_a_waiting_thread(tmp_path):
+    graph = risky_graph(tmp_path, ask("delete_note", file="travel.md"))
+    run_graph(graph, "Delete my travel notes", thread="u-maya/s-1")
+
+    with pytest.raises(TypeError):
+        resume_graph(graph, "y", thread="u-maya/s-1")
+    with pytest.raises(ValueError, match="nothing to resume"):
+        resume_graph(graph, True, thread="u-maya/s-2")
+    assert (tmp_path / "travel.md").exists()

@@ -161,6 +161,10 @@ def build_registry(notes_dir: Path) -> dict[str, Tool]:
 
 
 # ---------------------------------------------------------------- delete_note (Part 14)
+# What the model reads when a human says no: a tool result, like any error (Part 5).
+DENIED = "denied: the user did not approve this action, so it did not run. Don't retry it."
+
+
 class NoteNotFoundError(ValueError):
     """An expected error, safe to show the model: the file isn't a note in the folder."""
 

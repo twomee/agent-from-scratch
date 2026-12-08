@@ -2,9 +2,10 @@
 
 import pytest
 
-from agent_from_scratch.manual.loop import DENIED, resume, run_agent
+from agent_from_scratch.manual.loop import resume, run_agent
 from agent_from_scratch.shared.result import ToolCall, ToolCallRecord, from_json, to_json
 from agent_from_scratch.shared.tools import (
+    DENIED,
     NoteNotFoundError,
     build_registry,
     delete_note,
