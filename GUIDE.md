@@ -1496,6 +1496,70 @@ A **node** is one step: a function that gets the state and returns an update. An
 what runs next: a normal edge always goes the same way; a conditional edge (`tools_condition`)
 decides at run time.
 
+**State.** The graph's memory while it runs. `MessagesState` is one field, `messages`: your
+list. A node never edits it; it returns an update, and LangGraph **appends** it (a *reducer*,
+like your `messages.append()`).
+
+**Checkpointer: the state, saved after every step.**
+
+```
+run:   model ──▶ tools ──▶ model ──▶ END
+        │         │         │
+save:  cp 1      cp 2      cp 3        ← one snapshot per step, under the thread id
+```
+
+A *checkpoint* is a snapshot: the messages so far, plus which node runs next. It's your
+Part 12 store, with two differences: it saves the **whole state** (not one message), and it
+saves it **after every node**. That buys three things:
+
+| Because every step is saved | You get |
+|---|---|
+| the next run loads the last checkpoint | memory across calls (and restarts, with `SqliteSaver`) |
+| a run can stop mid-graph and continue later | `interrupt()`: pause for a human |
+| old checkpoints are kept | history: `get_state_history()` to see or replay any step |
+
+Which one: `InMemorySaver` dies with the process (tests); `SqliteSaver` is one file;
+`PostgresSaver` is production. Same interface, like your `Store` Protocol.
+
+**Thread: which conversation.** A `thread_id` names one conversation, like your `session_id`.
+Every call passes it in the config:
+
+```
+config = {"configurable": {"thread_id": "maya/s-1"}}
+
+call 1  "my name is Maya"  → thread maya/s-1: empty   → run → save
+call 2  "what's my name?"  → thread maya/s-1: loaded  → run → "Maya"
+call 3  same question      → thread maya/s-2: empty   → run → "I don't know"
+```
+
+New thread id, empty memory. No checkpointer, nothing is saved: every call starts from
+nothing, like Part 1. The checkpointer **never checks who asks**: whoever names a thread gets
+it. So the id must carry the verified user (`user/session`), your Part 12 ownership rule.
+
+Thread vs. store: a thread is **short-term** (one conversation). Facts kept across all of a
+user's threads go in LangGraph's separate `Store` (`InMemoryStore`, `PostgresStore`), keyed by
+user: your `facts` table.
+
+**Interrupt: stop inside a node, resume later.**
+
+```
+call 1  run_graph("delete travel.md")
+          model ─▶ tools: delete_note ─▶ interrupt({...})  ← stops, checkpoint saved
+          get_state(config).interrupts → [the pending call]  → ask the human
+
+call 2  resume_graph(approved=True)   = graph.stream(Command(resume=True), config)
+          tools: delete_note runs AGAIN from the top; interrupt() now returns True
+          ─▶ deletes ─▶ model ─▶ END
+```
+
+Resuming needs a checkpointer: the pause **is** a saved checkpoint, so call 2 can come from
+another process, the next day. Without one, the graph still stops, but nothing was saved to
+continue from. Because the node runs again from the top, keep anything
+before `interrupt()` free of side effects.
+
+**Recursion limit.** Your `max_turns`, counted in **steps**, not turns: one turn is a model step
+plus a tools step, so `recursion_limit = 2 * max_turns + 1`.
+
 **Every part, mapped:**
 
 | You built | Part | In LangGraph |
