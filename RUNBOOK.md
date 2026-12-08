@@ -535,6 +535,36 @@ no rows for Maya after `/forget`.
 `cannot open that session: session 's-7fdc0228' is not yours`, and the error says nothing about
 what's inside.
 
+### Part 14: Human-in-the-loop: ask before acting
+
+**Goal:** the agent stops before deleting a note, asks you, and does nothing unless you say
+`y`; then pause, quit, and decide later.
+**Predict:** which file will it ask about? After you press Enter, what does the model say?
+
+The script works on a copy of `notes/` in `.memory/sandbox-notes/` (gitignored): a real delete
+never touches the repo's notes. `--reset-sandbox` copies them again.
+
+**1. Decide now** (press Enter at the prompt, then try again with `y`):
+
+```bash
+uv run --env-file .env python experiments/approval.py "Delete my travel notes"
+```
+
+**2. Decide later:** the paused run is saved as JSON and the program exits.
+
+```bash
+uv run --env-file .env python experiments/approval.py "Delete my travel notes" --later
+uv run --env-file .env python experiments/approval.py --resume <the id it printed>
+```
+
+**Look at:** the prompt shows the real call, `delete_note(file='travel.md')`; with Enter, the
+tool result is `denied: ...` and `notes now:` still lists `travel.md`.
+
+**What we got** (2026-12-08, `qwen3.5:9b`): it searched for `travel`, then asked
+`Run delete_note(file='travel.md')? [y/N]`. Enter: denied, and the note stayed. The model
+answered that it couldn't delete without approval, and asked to confirm: it can ask again, but
+it can't approve. With `--later`, it paused on the same call and printed an id to resume with.
+
 ### The memory map and the diagrams
 
 Every diagram has one source, `docs/diagrams/*.excalidraw` (open it at excalidraw.com, or edit

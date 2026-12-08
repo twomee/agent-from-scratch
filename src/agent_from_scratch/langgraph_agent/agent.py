@@ -38,6 +38,7 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
+from langgraph.types import Command, interrupt
 
 from agent_from_scratch.shared import tools as shared_tools
 from agent_from_scratch.shared.result import AgentResult, ToolCallRecord
@@ -60,6 +61,24 @@ SEARCH_NOTES_DESCRIPTION = (
     "Search the user's personal notes. Returns the lines that contain any of the "
     "query's words, best match first, as 'file: line'."
 )
+
+
+def delete_note_tool(notes_dir: Path) -> BaseTool:
+    """Part 14: the risky tool, the LangGraph way. interrupt() stops the whole graph here; the
+    checkpointer saves it; resume_graph(..., approved) comes back with the human's answer, and
+    the tool runs again from the top, this time getting that answer from interrupt().
+
+    Kept out of make_tools on purpose, like the manual delete_note: the eval never sees it.
+    """
+
+    @tool(description=shared_tools.delete_note_tool(notes_dir).schema["function"]["description"])
+    def delete_note(file: Annotated[str, "the note's file name, e.g. travel.md"]) -> str:
+        approved = interrupt({"name": "delete_note", "arguments": {"file": file}})
+        if approved is not True:  # only a real True: "n" or "yes" from a bad caller is a no
+            return shared_tools.DENIED
+        return shared_tools.delete_note(file, notes_dir)
+
+    return delete_note
 
 
 def make_tools(notes_dir: Path) -> list[BaseTool]:
@@ -132,20 +151,46 @@ def run_graph(
 
     stream(..., stream_mode="values") yields the state after each step, so if the run fails
     midway we still have every message up to the failure (invoke() would give us nothing).
+    Part 14: may stop with "needs_approval" (an interrupt); continue with resume_graph().
     """
     tracer = tracer or NullTracer()
     tracer.event("run_start", agent="langgraph", max_turns=max_turns, content={"user": user_input})
+    return _run(graph, {"messages": [HumanMessage(user_input)]}, max_turns, tracer, thread)
+
+
+def resume_graph(
+    graph: CompiledStateGraph,
+    approved: bool,
+    *,
+    thread: str,
+    max_turns: int = MAX_TURNS,
+    tracer: Tracer | None = None,
+) -> AgentResult:
+    """Part 14: continue a thread that stopped at an interrupt, with the HUMAN's decision.
+    The result holds what the graph did after the decision."""
+    if not isinstance(approved, bool):
+        raise TypeError(f"approved must be True or False, got {approved!r}")
+    if not graph.get_state({"configurable": {"thread_id": thread}}).interrupts:
+        raise ValueError(f"nothing to resume: thread {thread!r} is not waiting for approval")
+    tracer = tracer or NullTracer()
+    tracer.event("approval", agent="langgraph", approved=approved)
+    return _run(graph, Command(resume=approved), max_turns, tracer, thread)
+
+
+def _run(graph, graph_input, max_turns: int, tracer: Tracer, thread: str | None) -> AgentResult:
     # One turn = a model step + a tools step. +1 for the final model step that answers.
     config: dict = {"recursion_limit": 2 * max_turns + 1}
     earlier = 0
     if thread is not None:  # Part 13: continue this thread; the checkpointer adds its history
         config["configurable"] = {"thread_id": thread}
         earlier = len(graph.get_state(config).values.get("messages", []))
-    messages: list = [HumanMessage(user_input)]
+        if isinstance(graph_input, Command):
+            earlier -= 1  # a resume starts AT the call the human decided, so the result shows it
+    messages: list = list(graph_input["messages"]) if isinstance(graph_input, dict) else []
     stop_reason, error = "answered", None
     whole_thread = False  # becomes True once `messages` is the graph's state (all the thread)
     try:
-        for state in graph.stream({"messages": messages}, config, stream_mode="values"):
+        for state in graph.stream(graph_input, config, stream_mode="values"):
             messages, whole_thread = state["messages"], True
     except GraphRecursionError:
         stop_reason = "max_turns"
@@ -156,6 +201,11 @@ def run_graph(
     if whole_thread:
         messages = messages[earlier:]
     result = _to_result(messages, stop_reason, error)
+    if thread is not None and stop_reason == "answered":
+        waiting = graph.get_state(config).interrupts
+        if waiting:  # the graph stopped at interrupt(): nothing ran, a human must decide
+            result.stop_reason, result.answer = "needs_approval", None
+            result.pending_calls = [{"function": dict(waiting[0].value)}]
     _trace_messages(tracer, messages)
     tracer.event(
         "run_end",
@@ -167,6 +217,7 @@ def run_graph(
         out_tokens=result.output_tokens,
         error=result.error,
         content={"answer": result.answer},
+        pending=str(result.pending) if result.pending else None,
     )
     return result
 

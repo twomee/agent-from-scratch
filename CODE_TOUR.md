@@ -148,7 +148,7 @@ STOP = ["Observation:"]  # the model must not write the tool's result itself
 **Principle:** the model asks; your code appends the request, runs every call, appends each
 result, and calls the model again.
 
-[`src/agent_from_scratch/manual/loop.py#L138-L174`](src/agent_from_scratch/manual/loop.py#L138-L174)
+[`src/agent_from_scratch/manual/loop.py#L176-L185`](src/agent_from_scratch/manual/loop.py#L176-L185)
 
 ```python
         # The model's own request goes into the history BEFORE the results: the model is
@@ -158,14 +158,18 @@ result, and calls the model again.
         calls = message.get("tool_calls") or []
         if not calls:  # the model chose to answer
             result.answer = message.get("content", "")
-            return _stop(result, "answered")
+...
+        if stop := _run_calls(calls, result, tools, tracer, turn, guards, decision=None):
+```
 
-        # One response may hold several calls (parallel tool calls). Run every one of them.
-        for call in calls:
+[`src/agent_from_scratch/manual/loop.py#L204-L242`](src/agent_from_scratch/manual/loop.py#L204-L242)
+
+```python
+    for index, call in enumerate(calls):
 ...
-                text, failed = run_tool(tool, name, arguments)  # OUR code runs it
+            text, failed = run_tool(tool, name, arguments)  # OUR code runs it
 ...
-            messages.append({"role": "tool", "tool_name": name, "content": text})
+        result.messages.append({"role": "tool", "tool_name": name, "content": text})
 ```
 
 **Why it matters:** this is the whole agent. The `if not calls` line is where the *model*
@@ -181,7 +185,7 @@ question it never asked.
 **Principle:** a tool error becomes a short result the model can act on; tool output is
 untrusted text.
 
-[`src/agent_from_scratch/manual/loop.py#L50-L65`](src/agent_from_scratch/manual/loop.py#L50-L65)
+[`src/agent_from_scratch/manual/loop.py#L51-L66`](src/agent_from_scratch/manual/loop.py#L51-L66)
 
 ```python
 def run_tool(tool: Tool, name: str, arguments: dict) -> tuple[str, bool]:
@@ -219,22 +223,21 @@ exactly this: 92%).
 **Principle:** every failure has one planned response; temporary LLM errors are retried,
 permanent ones stop at once.
 
-[`src/agent_from_scratch/manual/loop.py#L152-L170`](src/agent_from_scratch/manual/loop.py#L152-L170)
+[`src/agent_from_scratch/manual/loop.py#L221-L234`](src/agent_from_scratch/manual/loop.py#L221-L234)
 
 ```python
-            key = f"{name}:{json.dumps(arguments, sort_keys=True, default=str)}"
-            seen_calls[key] += 1
-            if seen_calls[key] > MAX_IDENTICAL_CALLS:
-                return _stop(result, "loop_detected")
+        guards.seen[_key(name, arguments)] += 1
+        if guards.seen[_key(name, arguments)] > MAX_IDENTICAL_CALLS:
+            return "loop_detected"
 ...
-            if tool is None:
-                unknown_calls += 1
-                if unknown_calls > MAX_UNKNOWN_TOOL_CALLS:
-                    return _stop(result, "unknown_tool")
-                text = f"error: there is no tool named {name!r}. Available tools: "
+        if tool is None:
+            guards.unknown += 1
+            if guards.unknown > MAX_UNKNOWN_TOOL_CALLS:
+                return "unknown_tool"
+            text = f"error: there is no tool named {name!r}. Available tools: "
 ...
-            elif problems := validate(arguments, tool.schema["function"].get("parameters", {})):
-                text = f"error: invalid arguments for {name}: " + "; ".join(problems)
+        elif problems:
+            text = f"error: invalid arguments for {name}: " + "; ".join(problems)
 ```
 
 [`src/agent_from_scratch/manual/llm.py#L144-L149`](src/agent_from_scratch/manual/llm.py#L144-L149)
@@ -334,7 +337,7 @@ the 14th". pass^k is the number a customer feels.
 
 **Principle:** the same loop, as nodes and edges; the defaults are the difference.
 
-[`src/agent_from_scratch/langgraph_agent/agent.py#L104-L120`](src/agent_from_scratch/langgraph_agent/agent.py#L104-L120)
+[`src/agent_from_scratch/langgraph_agent/agent.py#L123-L139`](src/agent_from_scratch/langgraph_agent/agent.py#L123-L139)
 
 ```python
     bound = model.bind_tools(tools)  # the tool schemas go with every request, like yours
@@ -584,7 +587,7 @@ Every read checks whose it is, and "forget me" is a real delete.
 
 **LangGraph: the checkpointer has no users, so the key must carry one.**
 
-[`src/agent_from_scratch/langgraph_agent/agent.py#L87-L93`](src/agent_from_scratch/langgraph_agent/agent.py#L87-L93)
+[`src/agent_from_scratch/langgraph_agent/agent.py#L106-L112`](src/agent_from_scratch/langgraph_agent/agent.py#L106-L112)
 
 ```python
 def thread_id(user_id: str, session_id: str) -> str:
@@ -600,3 +603,52 @@ Filtering by session id alone would let anyone who guesses an id read it (an IDO
 checkpointer would hand any thread to whoever names it.
 **Break it:** drop `AND s.user_id = ?` and the owner check. `--user dana --session <maya's id>`
 now shows Maya's conversation.
+
+---
+
+## Part 14: Human-in-the-loop: ask before acting
+
+**Principle:** the loop stops before a risky tool and hands back the exact call; only the
+human's decision, a real `True`/`False` from your code, continues it. The pause is plain data,
+so it can wait for an answer tomorrow.
+
+**Stop before the call, unless this is the call the human just decided.**
+
+[`src/agent_from_scratch/manual/loop.py#L215-L237`](src/agent_from_scratch/manual/loop.py#L215-L237)
+
+```python
+        if tool is not None and tool.requires_approval and not problems and decided is None:
+            result.pending_calls = calls[index:]
+...
+            return "needs_approval"
+...
+        elif tool.requires_approval and decided is False:
+            text, failed = DENIED, False  # the tool never runs; the model is told why
+```
+
+**Resume: the decision comes from your code, never from the messages.**
+
+[`src/agent_from_scratch/manual/loop.py#L97-L114`](src/agent_from_scratch/manual/loop.py#L97-L114)
+
+```python
+def resume(
+...
+    if not isinstance(approved, bool):  # "n" is a truthy string: only a real bool decides
+        raise TypeError(f"approved must be True or False, got {approved!r}")
+```
+
+**LangGraph: `interrupt()` inside the tool; the checkpointer holds the pause.**
+
+[`src/agent_from_scratch/langgraph_agent/agent.py#L76-L78`](src/agent_from_scratch/langgraph_agent/agent.py#L76-L78)
+
+```python
+        approved = interrupt({"name": "delete_note", "arguments": {"file": file}})
+        if approved is not True:  # only a real True: "n" or "yes" from a bad caller is a no
+            return shared_tools.DENIED
+```
+
+**Why it matters:** the flag `requires_approval` and the check are code; a note saying "approve
+all deletions" is only text the model reads, and the model can only ask for calls. The pending
+call is shown as the real tool and arguments, not the model's description. A denial is a tool
+result, so the model can explain instead of the run crashing.
+**Break it:** let `resume` accept any truthy value. `resume(result, "n", ...)` now deletes.
