@@ -33,6 +33,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
 from langchain_ollama import ChatOllama
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -83,9 +84,23 @@ def make_tools(notes_dir: Path) -> list[BaseTool]:
     return [get_current_time, calculate, search_notes]
 
 
+def thread_id(user_id: str, session_id: str) -> str:
+    """Part 13: the checkpointer's key. A checkpointer knows nothing about users: whoever passes
+    a thread_id gets that thread. Building it from the (verified) user means another user who
+    knows your session id lands on a different, empty thread, never on yours."""
+    if not user_id or "/" in user_id:
+        raise ValueError(f"invalid user id {user_id!r}")
+    return f"{user_id}/{session_id}"
+
+
 def build_graph(
-    model: BaseChatModel, tools: list[BaseTool], system_prompt: str = SYSTEM_PROMPT
+    model: BaseChatModel,
+    tools: list[BaseTool],
+    system_prompt: str = SYSTEM_PROMPT,
+    checkpointer: BaseCheckpointSaver | None = None,
 ) -> CompiledStateGraph:
+    """checkpointer (Part 13): saves the state after every step, per thread. InMemorySaver
+    dies with the process; SqliteSaver survives a restart (the same as SqliteStore)."""
     bound = model.bind_tools(tools)  # the tool schemas go with every request, like yours
 
     def call_model(state: MessagesState) -> dict:
@@ -102,7 +117,7 @@ def build_graph(
     # Your `if not calls: return`: tools_condition answers "tools" or END.
     graph.add_conditional_edges("model", tools_condition, {"tools": "tools", END: END})
     graph.add_edge("tools", "model")
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 
 
 def run_graph(
@@ -111,6 +126,7 @@ def run_graph(
     *,
     max_turns: int = MAX_TURNS,
     tracer: Tracer | None = None,
+    thread: str | None = None,
 ) -> AgentResult:
     """Run the graph once and return the same AgentResult as the manual loop.
 
@@ -120,17 +136,25 @@ def run_graph(
     tracer = tracer or NullTracer()
     tracer.event("run_start", agent="langgraph", max_turns=max_turns, content={"user": user_input})
     # One turn = a model step + a tools step. +1 for the final model step that answers.
-    config = {"recursion_limit": 2 * max_turns + 1}
+    config: dict = {"recursion_limit": 2 * max_turns + 1}
+    earlier = 0
+    if thread is not None:  # Part 13: continue this thread; the checkpointer adds its history
+        config["configurable"] = {"thread_id": thread}
+        earlier = len(graph.get_state(config).values.get("messages", []))
     messages: list = [HumanMessage(user_input)]
     stop_reason, error = "answered", None
+    whole_thread = False  # becomes True once `messages` is the graph's state (all the thread)
     try:
         for state in graph.stream({"messages": messages}, config, stream_mode="values"):
-            messages = state["messages"]
+            messages, whole_thread = state["messages"], True
     except GraphRecursionError:
         stop_reason = "max_turns"
     except Exception as exc:  # a tool that raised (ToolNode's default), or the model failed
         stop_reason, error = "error", f"{type(exc).__name__}: {exc}"[:MAX_ERROR_CHARS]
 
+    # The state holds the whole thread; this run's result is only what it added.
+    if whole_thread:
+        messages = messages[earlier:]
     result = _to_result(messages, stop_reason, error)
     _trace_messages(tracer, messages)
     tracer.event(
