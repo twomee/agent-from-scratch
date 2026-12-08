@@ -17,6 +17,9 @@ _Updated 2026-12-08._
   JSON verdicts, 20 labeled answers: the judge agreed 20/20 and hid 0/8 bad answers; the code
   grader agreed 13/20 and hid 3/8. In the real eval both gave `not_in_notes` 5/5, the judge ~6x
   slower, so the code grader stays the default and the judge is `--judge`.
+- **Part 13 (persistent memory): built** (2026-12-08). A `Store` (in memory or SQLite), the REPL
+  with `--user`/`--session` and `/forget`, and a LangGraph checkpointer with thread ids built
+  from the user. A restart resumes the session; another user is refused.
 
 | Step | What | Result |
 |---|---|---|
@@ -35,7 +38,7 @@ _Updated 2026-12-08._
 | `GUIDE.md` | the why, part by part; each part links to its lab and its code |
 | `RUNBOOK.md` | one lab per part: predict, run (full commands), look at, what we got |
 | `CODE_TOUR.md` | the real lines behind each principle (tested: excerpts can't go stale) |
-| `DECISIONS.md` | 27 decisions: since X, chose Y, cost Z |
+| `DECISIONS.md` | 32 decisions: since X, chose Y, cost Z |
 | `docs/part-summaries.pdf` | one card per part, built by `scripts/make_memory_map.py` |
 
 ## Latest numbers (k=5, 10 tasks; ranges across runs)
@@ -54,13 +57,10 @@ The task that stays unreliable: `trip` skips `calculate` in 1-4 of 5 runs, whate
 
 ## Next
 
-1. **Part 12: merge its PR.** Optional: harder, borderline answers in
-   `evals/judge_labels.json` (half-honest, vague), to test the judge where it can fail.
-2. **Persistent memory.** Save history and facts to disk (SQLite) and resume after a restart;
-   compare with LangGraph's checkpointer. ~3-4 h.
-3. **Human-in-the-loop.** Pause before a risky tool, ask the user, resume: in the manual loop,
+1. **Part 13: merge its PR.**
+2. **Human-in-the-loop.** Pause before a risky tool, ask the user, resume: in the manual loop,
    then as a LangGraph interrupt. ~3-4 h.
-4. **Step 8: deploy on AWS** (continues in the agent-evals repo). The MCP server needs only its
+3. **Step 8: deploy on AWS** (continues in the agent-evals repo). The MCP server needs only its
    token verifier swapped for a Cognito JWT check (`src/agent_from_scratch/mcp_tools/server.py`,
    `StaticTokenVerifier`).
 

@@ -494,6 +494,47 @@ uv run --env-file .env python evals/run.py 5 --judge            # not_in_notes g
 - **Decision:** the code grader stays the default; `--judge` is there for when answers get
   less clear (DECISIONS 27).
 
+### Part 13: Persistent memory: survive a restart
+
+**Goal:** quit the REPL, start it again, and continue; then prove another user can't.
+**Predict:** after a restart with the same session, does the model know your name? What
+happens with `--user dana` and Maya's session id?
+
+**1. Talk, quit, resume:**
+
+```bash
+uv run --env-file .env agent-from-scratch --user maya
+```
+
+Type `My name is Maya.`, then `/quit`. It printed `resume later with: --user maya --session
+s-...`. Start again with that line, and ask `What's my name?`:
+
+```bash
+uv run --env-file .env agent-from-scratch --user maya --session <the id>
+```
+
+**2. Another user, the same session id** (type it by hand; a pasted line can carry hidden
+characters):
+
+```bash
+uv run --env-file .env agent-from-scratch --user dana --session <maya's id>
+```
+
+**3. Look inside the file**, then forget:
+
+```bash
+sqlite3 .memory/memory.db 'SELECT session_id, user_id FROM sessions; SELECT session_id, seq FROM messages;'
+```
+
+In the REPL as Maya, type `/forget`, quit, and run the `sqlite3` line again.
+
+**Look at:** the line `session s-... (2 messages, 0 facts loaded)` on resume; Dana's error;
+no rows for Maya after `/forget`.
+
+**What we got** (2026-12-08): after the restart, the model answered with Maya's name. Dana got
+`cannot open that session: session 's-7fdc0228' is not yours`, and the error says nothing about
+what's inside.
+
 ### The memory map and the diagrams
 
 Every diagram has one source, `docs/diagrams/*.excalidraw` (open it at excalidraw.com, or edit

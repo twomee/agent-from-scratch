@@ -1272,7 +1272,7 @@ false-pass rate is one you accept.
 
 ## Part 13: Persistent memory: survive a restart
 
-> Not built yet. When it is, this part gets its RUNBOOK lab and CODE_TOUR section, like the others.
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-13-persistent-memory-survive-a-restart) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-13-persistent-memory-survive-a-restart)
 
 **Goal:** a conversation and its facts that survive closing the program, per user and per
 session.

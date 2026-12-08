@@ -530,3 +530,73 @@ agent had, so it can tell an admitted "not found" from an invented number. And t
 rate, not agreement, says how many failures a grader hides.
 **Break it:** in `grade_with_judge`, return `[]` on `JudgeError`. Stop Ollama mid-run: every
 `not_in_notes` run now "passes".
+
+---
+
+## Part 13: Persistent memory: survive a restart
+
+**Principle:** memory lives in a store, not in the process: load on start, append every turn.
+Every read checks whose it is, and "forget me" is a real delete.
+
+**Load on start, append on every message.**
+
+[`src/agent_from_scratch/manual/conversation.py#L70-L72`](src/agent_from_scratch/manual/conversation.py#L70-L72)
+
+```python
+        # Load on start: the store, not this process, is where the memory is.
+        self.history: list[dict] = self._store.open_session(user_id, self.session_id)
+        self.facts: list[str] = self._store.facts(user_id)
+```
+
+[`src/agent_from_scratch/manual/conversation.py#L114-L117`](src/agent_from_scratch/manual/conversation.py#L114-L117)
+
+```python
+    def _add(self, message: dict) -> None:
+...
+        self._store.append(self.user_id, self.session_id, message)
+        self.history.append(message)
+```
+
+**Whose session is it? The join is the ownership check.**
+
+[`src/agent_from_scratch/manual/store.py#L112-L130`](src/agent_from_scratch/manual/store.py#L112-L130)
+
+```python
+    def open_session(self, user_id: str, session_id: str) -> list[dict]:
+...
+            elif row[0] != user_id:
+                raise SessionOwnershipError(f"session {session_id!r} is not yours")
+...
+            "WHERE m.session_id = ? AND s.user_id = ? ORDER BY m.seq",
+```
+
+**Forget for real.**
+
+[`src/agent_from_scratch/manual/store.py#L158-L162`](src/agent_from_scratch/manual/store.py#L158-L162)
+
+```python
+    def forget(self, user_id: str) -> None:
+...
+            self._db.execute("DELETE FROM facts WHERE user_id = ?", (user_id,))
+...
+            self._db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+```
+
+**LangGraph: the checkpointer has no users, so the key must carry one.**
+
+[`src/agent_from_scratch/langgraph_agent/agent.py#L87-L93`](src/agent_from_scratch/langgraph_agent/agent.py#L87-L93)
+
+```python
+def thread_id(user_id: str, session_id: str) -> str:
+...
+    if not user_id or "/" in user_id:
+        raise ValueError(f"invalid user id {user_id!r}")
+    return f"{user_id}/{session_id}"
+```
+
+**Why it matters:** the list the model gets is built exactly as in Part 2; only where it comes
+from changed. Appending each message (not saving at quit) means a crash loses at most one.
+Filtering by session id alone would let anyone who guesses an id read it (an IDOR), and a
+checkpointer would hand any thread to whoever names it.
+**Break it:** drop `AND s.user_id = ?` and the owner check. `--user dana --session <maya's id>`
+now shows Maya's conversation.
