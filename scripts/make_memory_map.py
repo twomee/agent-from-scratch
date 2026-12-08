@@ -200,7 +200,7 @@ PARTS = [
         ],
     ),
     (
-        "STEP 7",
+        "PART 9",
         "MCP",
         "MCP moves the tool registry into a <b>separate server</b> behind a standard protocol; "
         "<b>the model never sees it</b>.",
@@ -215,7 +215,7 @@ PARTS = [
         ],
     ),
     (
-        "PART 15",
+        "PART 14",
         "LangGraph",
         "A framework is <b>your loop, packaged</b>: same tools + prompt + error policy → the "
         "same score.",
@@ -227,9 +227,9 @@ PARTS = [
             "“tools” if there are tool_calls, else END",
             "<b>State</b> = MessagesState, your messages list; each node's reply is appended",
             "Defaults matter: ToolNode re-raises errors → <b>handle_tool_errors=True</b>",
-            "<b>Checkpointer</b> + thread_id = your store + session id (Part 13); the "
+            "<b>Checkpointer</b> + thread_id = your store + session id (Part 12); the "
             "thread id must carry the <b>user</b>",
-            "<b>interrupt()</b> + Command(resume=...) = your pause for approval (Part 14)",
+            "<b>interrupt()</b> + Command(resume=...) = your pause for approval (Part 13)",
             "Buys less code and room to grow; costs <b>hidden defaults</b>",
         ],
     ),
@@ -243,8 +243,8 @@ REPO_DIAGRAMS = {
     "PART 5": "part-5-tool-interface.excalidraw",
     "PART 7": "part-7-tracing.excalidraw",
     "PART 8": "part-8-pass-at-k.excalidraw",
-    "STEP 7": "step-7-mcp-two-hops.excalidraw",
-    "PART 15": "step-6-langgraph-graph.excalidraw",
+    "PART 9": "part-9-mcp-two-hops.excalidraw",
+    "PART 14": "part-14-langgraph-graph.excalidraw",
 }
 DIAGRAM_WIDTH = 150 * mm
 

@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 class Tool:
     fn: Callable[..., str]  # always returns text: the result becomes a message's content
     schema: dict  # exactly what goes into the request's "tools" list
-    # Part 14: the loop stops and asks a human before running it (anything that deletes,
+    # Part 13: the loop stops and asks a human before running it (anything that deletes,
     # sends or pays). The flag is in OUR code, so nothing the model reads can change it.
     requires_approval: bool = False
 
@@ -160,7 +160,7 @@ def build_registry(notes_dir: Path) -> dict[str, Tool]:
     }
 
 
-# ---------------------------------------------------------------- delete_note (Part 14)
+# ---------------------------------------------------------------- delete_note (Part 13)
 # What the model reads when a human says no: a tool result, like any error (Part 5).
 DENIED = "denied: the user did not approve this action, so it did not run. Don't retry it."
 

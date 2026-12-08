@@ -1,4 +1,4 @@
-"""Part 13: memory that survives a restart.
+"""Part 12: memory that survives a restart.
 
 Part 2 kept the messages and facts in Python lists, so they died with the process. A store
 keeps them outside: load on start, append on every turn.
@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS facts (
 
 class SqliteStore:
     """One file on one machine: enough for one process. Production uses a shared store
-    (GUIDE Part 13, "In production"), with the same methods and the same user filter."""
+    (GUIDE Part 12, "In production"), with the same methods and the same user filter."""
 
     def __init__(self, path: Path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)

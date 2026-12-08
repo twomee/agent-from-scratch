@@ -5,10 +5,10 @@ Run (with OLLAMA_URL and MODEL set):
     uv run python evals/run.py 5 --think           # same tasks, thinking on
     uv run python evals/run.py 5 --agent=langgraph # the same tasks on the LangGraph agent
     uv run python evals/run.py 5 --mcp             # search_notes over MCP (start the server first)
-    uv run python evals/run.py 5 --search=vector   # search_notes by meaning (Part 11; needs
+    uv run python evals/run.py 5 --search=vector   # search_notes by meaning (Part 10; needs
                                                    # EMBED_MODEL and VECTOR_THRESHOLD)
     uv run python evals/run.py 5 --judge           # tasks with a judge_criterion graded by an
-                                                   # LLM judge (Part 12; needs JUDGE_MODEL)
+                                                   # LLM judge (Part 11; needs JUDGE_MODEL)
 
 Traces (metadata + the grade) go to traces/evals/<timestamp>/. Read failed ones with
 experiments/show_trace.py <path>.

@@ -9,7 +9,7 @@ Two memories, like AgentCore Memory's short-term and long-term:
   (experiments/overflow.py: the user's name was lost, with no error).
 - facts (long-term): things the user asked us to remember. Sent on every request, never dropped.
 
-Part 13: both live in a Store. The default (InMemoryStore) dies with the process, like Part 2;
+Part 12: both live in a Store. The default (InMemoryStore) dies with the process, like Part 2;
 a SqliteStore survives a restart. Nothing else changes: the list we send is built the same way.
 """
 
@@ -57,7 +57,7 @@ class Conversation:
         """budget_tokens: the most input we may send. None means no limit (send everything).
         Set it below the model's context window, to leave room for the reply.
 
-        store, user_id, session_id (Part 13): where memory lives and whose it is. A known
+        store, user_id, session_id (Part 12): where memory lives and whose it is. A known
         session_id resumes that session; None starts a new one. Raises SessionOwnershipError
         if the session belongs to another user.
         """

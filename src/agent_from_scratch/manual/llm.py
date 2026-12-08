@@ -36,7 +36,7 @@ class LLMSettings:
     def from_env(cls, model_variable: str = "MODEL") -> "LLMSettings":
         """Read OLLAMA_URL, the model and LLM_TIMEOUT_SECONDS from the environment.
 
-        model_variable: which variable names the model. Part 12's judge reads JUDGE_MODEL: the
+        model_variable: which variable names the model. Part 11's judge reads JUDGE_MODEL: the
         same server, a different model.
         """
         return cls(
@@ -118,7 +118,7 @@ def chat(
     if tools:
         body["tools"] = tools
     if response_format is not None:
-        # Part 12: a JSON schema. Ollama constrains the reply to match it (structured output),
+        # Part 11: a JSON schema. Ollama constrains the reply to match it (structured output),
         # so the judge's verdict almost always parses. Your code still checks it.
         body["format"] = response_format
     if options:
@@ -171,7 +171,7 @@ def completion(
     client: httpx.Client | None = None,
     **options,
 ):
-    """prompt -> reply text, one user message, no tools (Part 12: the judge's model call).
+    """prompt -> reply text, one user message, no tools (Part 11: the judge's model call).
 
     Returns a plain function, so code in shared/ can take it without importing this module.
     """

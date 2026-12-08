@@ -79,10 +79,11 @@ NOT_BUILT = "Not built yet."
 
 
 def test_every_guide_part_links_its_lab_and_code():
-    """Parts 1-8 and 11-15. A part marked "Not built yet" is exempt; once the note is removed,
-    the part must link its RUNBOOK lab and its CODE_TOUR section, so the three docs stay in sync."""
+    """Parts 1-14 (15 is the map, with no lab). A part marked "Not built yet" is exempt; once
+    the note is removed, the part must link its RUNBOOK lab and its CODE_TOUR section, so the
+    three docs stay in sync."""
     guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
-    for part in [*range(1, 9), *range(11, 16)]:
+    for part in range(1, 15):
         section = guide.split(f"## Part {part}:", 1)[1].split("\n## ", 1)[0]
         if NOT_BUILT in section:
             continue

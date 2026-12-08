@@ -1,4 +1,4 @@
-"""Step 7: search_notes as an MCP server, over streamable HTTP, behind a bearer token.
+"""Part 9: search_notes as an MCP server, over streamable HTTP, behind a bearer token.
 
 Your in-process registry, moved behind a socket:
     tools/list  = [tool.schema for tool in tools.values()]

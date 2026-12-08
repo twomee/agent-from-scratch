@@ -1,4 +1,4 @@
-"""Part 14 experiment: the agent asks before deleting a note, now or later.
+"""Part 13 experiment: the agent asks before deleting a note, now or later.
 
 Run (with OLLAMA_URL and MODEL set):
     uv run --env-file .env python experiments/approval.py "Delete my travel notes"

@@ -54,7 +54,7 @@ you have written your answer and run the experiment.
 
 **Rules for the code:** an HTTP client (`httpx`, or `urllib` from the standard library) and
 test tools are allowed. Agent libraries (LangChain, LangGraph, Strands, CrewAI, and even the
-`ollama` Python SDK) are not, until Part 15. (Part 10 uses the MCP SDK for the protocol only.) If a library would make you understand less,
+`ollama` Python SDK) are not, until Part 14. (Part 9 uses the MCP SDK for the protocol only.) If a library would make you understand less,
 don't use it.
 
 ---
@@ -795,63 +795,34 @@ and where a judge is (and isn't) needed.
 
 ---
 
-## Part 9: The map: your code vs. what you used on AWS
+## Part 9: MCP: tools in their own server
 
-**Goal:** be able to explain every managed service as "my loop, plus X."
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-9-mcp) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-9-mcp)
 
-| You built | Strands | LangGraph | AgentCore |
-|---|---|---|---|
-| `llm.chat()` | `BedrockModel` | a chat-model node | Bedrock (the model itself) |
-| `messages` list | `agent.messages` | graph state | Memory (short-term) |
-| facts injected into the prompt | — | a store | Memory (long-term strategies) |
-| tool function + schema | `@tool` | tools node | Gateway target + tool schema |
-| tool registry | `tools=[...]` | `ToolNode` | **Gateway** (MCP `tools/list`, `tools/call`) |
-| validating/rewriting a call before the tool | — | middleware | **Interceptor** (your `userId := sub`) |
-| allowed tools per user | — | — | Policy (Cedar) |
-| `run_agent` loop | `Agent.__call__` | the compiled graph | runs inside the **Runtime** |
-| a server around the loop | — | LangGraph Server | **Runtime** (`/invocations`, `/ping`, microVM per session) |
-| auth before the loop | — | — | Identity (inbound JWT) |
-| JSONL traces | OTel | LangSmith | Observability |
-| eval runner | — | LangSmith evals | Evaluations |
-| vector search over notes (Part 11) | a retrieve tool | a retriever + vector store | Bedrock Knowledge Bases; Memory (semantic) |
-| LLM judge, calibrated (Part 12) | — | LangSmith evaluators | Evaluations (LLM judges) |
-| history + facts in SQLite (Part 13) | session manager | a checkpointer | Memory (short- and long-term) |
-| pause for approval (Part 14) | — | `interrupt()` + `Command(resume=...)` | your app's approval flow |
+**Goal:** move `search_notes` into a separate MCP server, and have your loop call `tools/list`
+and `tools/call` over the protocol. You'll recognize the `initialize` → `tools/list` →
+`tools/call` sequence from your interceptor's logs.
 
-Read it row by row. Each managed product saves you code from one row, and adds operations,
-security and scale. Now you can judge the trade-off instead of taking it on faith.
+### Learn
+
+![Three processes and two hops: your agent is a client of the model and of the tools.](docs/diagrams/part-9-mcp-two-hops.png)
+*Three processes and two hops: your agent is a client of the model and of the tools.*
+
+Your agent is a client **twice**: `llm.py` talks to the model (hop 1) and `client.py`
+talks to the MCP server (hop 2), with `loop.py` deciding in between. The model never sees
+MCP. A **stdio** server is a local subprocess with no auth; a **remote** one has a URL, so
+it needs a token, scope and audience check. Built in `src/agent_from_scratch/mcp_tools/`.
+
+### Done when
+
+- The eval passes with `search_notes` served over MCP, and the loop's code didn't change.
+- A request without the token is refused before any tool runs.
 
 ---
 
-## Part 10: Next steps
+## Part 10: RAG: search by meaning, not by words
 
-1. **The same agent in LangGraph:** moved to [Part 15](#part-15-the-same-agent-in-langgraph), after every concept is built
-   by hand, so you can map them all at once.
-2. **One tool as an MCP server.** Move `search_notes` into a separate MCP server, and have your
-   loop call `tools/list` and `tools/call` over the protocol. You'll recognize the
-   `initialize` → `tools/list` → `tools/call` sequence from your interceptor's logs.
-
-   ![Three processes and two hops: your agent is a client of the model and of the tools.](docs/diagrams/step-7-mcp-two-hops.png)
-   *Three processes and two hops: your agent is a client of the model and of the tools.*
-
-   Your agent is a client **twice**: `llm.py` talks to the model (hop 1) and `client.py`
-   talks to the MCP server (hop 2), with `loop.py` deciding in between. The model never sees
-   MCP. A **stdio** server is a local subprocess with no auth; a **remote** one has a URL, so
-   it needs a token, scope and audience check. Built in `src/agent_from_scratch/mcp_tools/`.
-
-   > **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#step-7-mcp) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#step-7-mcp)
-3. **Four more pieces, before deploying:** RAG (Part 11), an LLM judge you can trust (Part 12),
-   memory that survives a restart (Part 13), and human approval before risky tools (Part 14).
-4. **Deploy it.** That's where agent-evals already is: AgentCore Runtime, Gateway, Identity.
-
-Each step should feel like *"oh, that's my loop, with X added"*. If it feels like magic,
-go back a part.
-
----
-
-## Part 11: RAG: search by meaning, not by words
-
-> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-11-rag-search-by-meaning-not-by-words) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-11-rag-search-by-meaning-not-by-words)
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-10-rag-search-by-meaning-not-by-words) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-10-rag-search-by-meaning-not-by-words)
 
 **Goal:** a `search_notes` that finds notes by **meaning**, and an eval that shows when that beats
 keywords, and when it doesn't.
@@ -867,7 +838,7 @@ keywords, and when it doesn't.
 
 ### Learn
 
-![Index once: every note line becomes a vector. Query every time: embed the question, compare it with every stored vector, keep the closest lines above a threshold.](docs/diagrams/part-11-rag-index-query.png)
+![Index once: every note line becomes a vector. Query every time: embed the question, compare it with every stored vector, keep the closest lines above a threshold.](docs/diagrams/part-10-rag-index-query.png)
 *Index once: every note line becomes a vector. Query every time: embed the question, compare it
 with every stored vector, keep the closest lines above a threshold.*
 
@@ -929,7 +900,7 @@ only the function behind the name changes, and the loop doesn't change at all:
 
 ```
 build_registry:  "search_notes" -> search_notes(query)          # keywords (Parts 4-8)
-                 "search_notes" -> vector_index.search(query)    # meaning (Part 11)
+                 "search_notes" -> vector_index.search(query)    # meaning (Part 10)
 ```
 
 #### The two decisions you make
@@ -994,10 +965,10 @@ curl -s localhost:11434/api/embed -d '{"model": "nomic-embed-text", "input": ["s
 
 ### After you build: RAG in production
 
-> Read this **after** Part 11 runs and you've seen real scores, one topic at a time. None of it
-> is needed to build Part 11; all of it comes up in system design interviews.
+> Read this **after** Part 10 runs and you've seen real scores, one topic at a time. None of it
+> is needed to build Part 10; all of it comes up in system design interviews.
 
-![The full RAG flow: two stores filled at index time, two searches merged by rank at query time, and the merged lines read by the chat model.](docs/diagrams/part-11-rag-full-flow.png)
+![The full RAG flow: two stores filled at index time, two searches merged by rank at query time, and the merged lines read by the chat model.](docs/diagrams/part-10-rag-full-flow.png)
 *The full RAG flow in production: two stores filled at index time, two searches merged by rank
 at query time, and the merged lines read by the chat model.*
 
@@ -1018,7 +989,7 @@ at query time, and the merged lines read by the chat model.*
 - **Principle:** the vectors are expensive to make (one model call per chunk), so **compute
   once, store, reuse**. Your list is lost on every restart and re-embedded; a store keeps them.
 - **What one row holds:** the chunk text, its vector, and **metadata** (file, line, modification
-  time, and in a multi-user system the owner: Part 13's rule, every row carries its user).
+  time, and in a multi-user system the owner: Part 12's rule, every row carries its user).
 - **How it finds neighbors fast:** your code compares the question with *every* vector. At
   millions of rows a store uses an **ANN index** (approximate nearest neighbors, e.g. HNSW): it
   checks only a small part of the vectors, and trades a little accuracy for a lot of speed.
@@ -1056,7 +1027,7 @@ knew the exact name. The merge puts the hotel first because **both** lists rank 
 
 #### 3. Classic vs. agentic RAG
 
-![Classic RAG: your code always retrieves before the model. Agentic RAG: the model decides whether to call the search tool.](docs/diagrams/part-11-rag-wiring.png)
+![Classic RAG: your code always retrieves before the model. Agentic RAG: the model decides whether to call the search tool.](docs/diagrams/part-10-rag-wiring.png)
 *Classic RAG: your code always retrieves before the model. Agentic RAG: the model decides
 whether to call the search tool.*
 
@@ -1078,7 +1049,7 @@ agent search again if it needs more.
 
 #### 4. Measure retrieval and the answer separately
 
-![Two checks: recall@k after the search, correctness after the answer. Read together, they say what to fix.](docs/diagrams/part-11-rag-eval.png)
+![Two checks: recall@k after the search, correctness after the answer. Read together, they say what to fix.](docs/diagrams/part-10-rag-eval.png)
 *Two checks: recall@k after the search, correctness after the answer. Read together, they say
 what to fix.*
 
@@ -1142,9 +1113,9 @@ what to fix.*
 
 ---
 
-## Part 12: LLM-as-judge: grade what code can't
+## Part 11: LLM-as-judge: grade what code can't
 
-> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-12-llm-as-judge-grade-what-code-cant) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-12-llm-as-judge-grade-what-code-cant)
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-11-llm-as-judge-grade-what-code-cant) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-11-llm-as-judge-grade-what-code-cant)
 
 **Goal:** a model that grades answers on fuzzy criteria, **and proof that you can trust it**.
 
@@ -1158,7 +1129,7 @@ what to fix.*
 
 ### Learn
 
-![1. Grade: the run's question, tool results and answer go to the judge, which returns pass or fail with a reason. 2. Calibrate: you and the judge grade the same 20 answers; compare to find false passes.](docs/diagrams/part-12-judge-calibration.png)
+![1. Grade: the run's question, tool results and answer go to the judge, which returns pass or fail with a reason. 2. Calibrate: you and the judge grade the same 20 answers; compare to find false passes.](docs/diagrams/part-11-judge-calibration.png)
 *1. Grade: the judge reads the run's text (it calls no tools). 2. Calibrate: you and the judge
 grade the same answers, then compare.*
 
@@ -1260,9 +1231,9 @@ false-pass rate is one you accept.
 
 ---
 
-## Part 13: Persistent memory: survive a restart
+## Part 12: Persistent memory: survive a restart
 
-> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-13-persistent-memory-survive-a-restart) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-13-persistent-memory-survive-a-restart)
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-12-persistent-memory-survive-a-restart) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-12-persistent-memory-survive-a-restart)
 
 **Goal:** a conversation and its facts that survive closing the program, per user and per
 session.
@@ -1275,7 +1246,7 @@ session.
 
 ### Learn
 
-![Two runs of the program, one file between them: append on every turn, load on start.](docs/diagrams/part-13-persistent-memory.png)
+![Two runs of the program, one file between them: append on every turn, load on start.](docs/diagrams/part-12-persistent-memory.png)
 *Two runs of the program, one file between them: append on every turn, load on start.*
 
 **The problem.** In Part 2, `Conversation` keeps `history` and `facts` as Python lists. They
@@ -1345,7 +1316,7 @@ content traces (Part 7 kept them off by default for this reason), logs, backups.
 
 #### In production: the same two levels, in real stores
 
-![In production the agent server keeps nothing: it loads recent messages from the short-term store and facts by meaning from the long-term store, builds the prompt, and after the answer appends the turn and extracts facts in the background.](docs/diagrams/part-13-production-memory.png)
+![In production the agent server keeps nothing: it loads recent messages from the short-term store and facts by meaning from the long-term store, builds the prompt, and after the answer appends the turn and extracts facts in the background.](docs/diagrams/part-12-production-memory.png)
 *The agent server keeps nothing. Each request loads memory from two stores; after the answer,
 the turn is appended and facts are extracted in the background.*
 
@@ -1355,7 +1326,7 @@ into stores they all reach.
 
 | | Short-term: the session | Long-term: the user's facts |
 |---|---|---|
-| Needs | fast append and read of recent messages; expires | search by **meaning** (Part 11); kept for months |
+| Needs | fast append and read of recent messages; expires | search by **meaning** (Part 10); kept for months |
 | Common stores | Redis (with a TTL), DynamoDB, Postgres | Postgres + pgvector, OpenSearch; or a profile row |
 | On AWS | AgentCore Memory (short-term), DynamoDB, ElastiCache | AgentCore Memory (long-term), Aurora pgvector, OpenSearch |
 | In LangGraph | a checkpointer: `PostgresSaver`, `RedisSaver` | a `Store`: `PostgresStore` |
@@ -1396,15 +1367,15 @@ Three rules:
 ### What frameworks do for you here
 
 - **LangGraph checkpointers** save the graph state after every step, keyed by `thread_id`
-  ([Part 15](#part-15-the-same-agent-in-langgraph)).
+  ([Part 14](#part-14-the-same-agent-in-langgraph)).
 - **AgentCore Memory:** short-term (session events) and long-term (extracted facts), managed,
   with the same two levels you built.
 
 ---
 
-## Part 14: Human-in-the-loop: ask before acting
+## Part 13: Human-in-the-loop: ask before acting
 
-> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-14-human-in-the-loop-ask-before-acting) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-14-human-in-the-loop-ask-before-acting)
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-13-human-in-the-loop-ask-before-acting) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-13-human-in-the-loop-ask-before-acting)
 
 **Goal:** the agent **pauses** before a risky tool, shows a human exactly what it wants to do, and
 continues only on approval.
@@ -1418,7 +1389,7 @@ continues only on approval.
 
 ### Learn
 
-![The loop stops before a risky tool, and only the human's answer, never the messages, decides what happens next.](docs/diagrams/part-14-approval.png)
+![The loop stops before a risky tool, and only the human's answer, never the messages, decides what happens next.](docs/diagrams/part-13-approval.png)
 *The loop stops before a risky tool, and only the human's answer, never the messages, decides
 what happens next.*
 
@@ -1465,8 +1436,8 @@ easy to talk the model out of as any other prompt.
 
 **Where the state lives while it waits.** Everything needed to resume is the message list plus
 the pending call. While the REPL waits, that's in RAM. If the answer may come tomorrow (an
-approval in a UI, a ticket), it must be **saved**, and that's Part 13's store, which is why this
-part comes after it. (Part 15 shows the same pause in LangGraph.)
+approval in a UI, a ticket), it must be **saved**, and that's Part 12's store, which is why this
+part comes after it. (Part 14 shows the same pause in LangGraph.)
 
 ### Build
 
@@ -1479,7 +1450,7 @@ part comes after it. (Part 15 shows the same pause in LangGraph.)
 ### Done when
 
 - No risky tool runs without an explicit approval, and a test proves it.
-- A paused run can resume after a restart (with Part 13's store).
+- A paused run can resume after a restart (with Part 12's store).
 
 <details>
 <summary>Check your predictions</summary>
@@ -1487,7 +1458,7 @@ part comes after it. (Part 15 shows the same pause in LangGraph.)
 1. The human, and they must see the real tool name and arguments (`work.md`), not the model's
    description of what it's about to do.
 2. In the message list plus the pending call. In the REPL that's RAM; for a later answer, a
-   store (Part 13) or LangGraph's checkpointer.
+   store (Part 12) or LangGraph's checkpointer.
 3. No. Approval comes from the human's input, checked in code. Text in the messages can't
    reach that check.
 
@@ -1495,15 +1466,15 @@ part comes after it. (Part 15 shows the same pause in LangGraph.)
 
 ### What frameworks do for you here
 
-- **LangGraph:** `interrupt()` + a checkpointer + `Command(resume=...)` ([Part 15](#part-15-the-same-agent-in-langgraph)).
+- **LangGraph:** `interrupt()` + a checkpointer + `Command(resume=...)` ([Part 14](#part-14-the-same-agent-in-langgraph)).
 - On AWS, the approval itself is your application's job (a UI, a queue, a ticket); the agent's
   side is the same pause-and-resume.
 
 ---
 
-## Part 15: The same agent in LangGraph
+## Part 14: The same agent in LangGraph
 
-> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-15-the-same-agent-in-langgraph) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-15-the-same-agent-in-langgraph)
+> **Run it:** [the lab in RUNBOOK.md](RUNBOOK.md#part-14-the-same-agent-in-langgraph) · **See it in code:** [CODE_TOUR.md](CODE_TOUR.md#part-14-the-same-agent-in-langgraph)
 
 **Goal:** see that LangGraph is the concepts you already built, with names, and measure it on
 the same eval.
@@ -1518,7 +1489,7 @@ the same eval.
 
 ### Learn
 
-![Your loop as a LangGraph graph: two nodes, a normal edge and a conditional edge.](docs/diagrams/step-6-langgraph-graph.png)
+![Your loop as a LangGraph graph: two nodes, a normal edge and a conditional edge.](docs/diagrams/part-14-langgraph-graph.png)
 *Your loop as a LangGraph graph: two nodes, a normal edge and a conditional edge.*
 
 A **node** is one step: a function that gets the state and returns an update. An **edge** is
@@ -1534,14 +1505,14 @@ decides at run time.
 | run every call, errors back to the model | 4, 5 | `ToolNode(tools, handle_tool_errors=True)` |
 | turn cap | 6 | `recursion_limit` |
 | `AgentResult`, the eval | 8 | the same contract: one eval measures both |
-| vector search as a tool | 11 | a retriever behind a tool |
-| store + session id | 13 | a **checkpointer** + `thread_id` |
-| pause before a risky tool | 14 | `interrupt()` + `Command(resume=...)` |
+| vector search as a tool | 10 | a retriever behind a tool |
+| store + session id | 12 | a **checkpointer** + `thread_id` |
+| pause before a risky tool | 13 | `interrupt()` + `Command(resume=...)` |
 
 **Where the framework differs from your rules:**
 - **Tool errors:** `ToolNode`'s default re-raises, and the run ends with no answer. Your rule
   (Part 5) sends the error back to the model. You must ask for it: `handle_tool_errors=True`.
-- **Ownership:** a checkpointer gives any thread to whoever names it. Your Part 13 rule moves
+- **Ownership:** a checkpointer gives any thread to whoever names it. Your Part 12 rule moves
   into the key: `thread_id = user/session`.
 - **Resume:** `interrupt()` stops inside a node; on resume, that node runs again from the top,
   so other tools in the same step run twice.
@@ -1569,6 +1540,40 @@ the interrupt, behind the same `AgentResult`. Run the same eval with `--agent=la
 
 ---
 
+## Part 15: The map and next steps
+
+**Goal:** be able to explain every managed service as "my loop, plus X."
+
+| You built | Strands | LangGraph | AgentCore |
+|---|---|---|---|
+| `llm.chat()` | `BedrockModel` | a chat-model node | Bedrock (the model itself) |
+| `messages` list | `agent.messages` | graph state | Memory (short-term) |
+| facts injected into the prompt | — | a store | Memory (long-term strategies) |
+| tool function + schema | `@tool` | tools node | Gateway target + tool schema |
+| tool registry | `tools=[...]` | `ToolNode` | **Gateway** (MCP `tools/list`, `tools/call`) |
+| validating/rewriting a call before the tool | — | middleware | **Interceptor** (your `userId := sub`) |
+| allowed tools per user | — | — | Policy (Cedar) |
+| `run_agent` loop | `Agent.__call__` | the compiled graph | runs inside the **Runtime** |
+| a server around the loop | — | LangGraph Server | **Runtime** (`/invocations`, `/ping`, microVM per session) |
+| auth before the loop | — | — | Identity (inbound JWT) |
+| JSONL traces | OTel | LangSmith | Observability |
+| eval runner | — | LangSmith evals | Evaluations |
+| vector search over notes (Part 10) | a retrieve tool | a retriever + vector store | Bedrock Knowledge Bases; Memory (semantic) |
+| LLM judge, calibrated (Part 11) | — | LangSmith evaluators | Evaluations (LLM judges) |
+| history + facts in SQLite (Part 12) | session manager | a checkpointer | Memory (short- and long-term) |
+| pause for approval (Part 13) | — | `interrupt()` + `Command(resume=...)` | your app's approval flow |
+
+Read it row by row. Each managed product saves you code from one row, and adds operations,
+security and scale. Now you can judge the trade-off instead of taking it on faith.
+
+### Next steps
+
+1. **Deploy it.** That's where agent-evals already is: AgentCore Runtime, Gateway, Identity.
+2. Each step should feel like *"oh, that's my loop, with X added"*. If it feels like magic,
+   go back a part.
+
+---
+
 ## Appendix A: Ollama API cheat sheet (verified on `qwen3.5:9b`)
 
 | What | Where |
@@ -1587,7 +1592,7 @@ the interrupt, behind the same `AgentResult`. Run the same eval with `--agent=la
 | Cached input tokens | `prompt_eval_cached_count` |
 | Timing | `*_duration` fields, in nanoseconds |
 | What's loaded, on GPU? | `ollama ps` |
-| Embeddings (Part 11) | `POST /api/embed` `{"model": "nomic-embed-text", "input": [...]}` → `embeddings[]`; needs an embedding model |
+| Embeddings (Part 10) | `POST /api/embed` `{"model": "nomic-embed-text", "input": [...]}` → `embeddings[]`; needs an embedding model |
 
 ## Appendix B: Glossary
 

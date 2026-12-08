@@ -156,7 +156,7 @@ def test_facts_survive_reset_and_are_not_duplicated():
     assert model.contents()[0] == "Facts the user asked you to remember:\n- likes tea"
 
 
-# ---------------------------------------------------------------- Part 13: a store on disk
+# ---------------------------------------------------------------- Part 12: a store on disk
 def test_a_restart_resumes_the_session_and_the_model_sees_it(tmp_path):
     first = SqliteStore(tmp_path / "memory.db")
     chat = Conversation(FakeModel(), store=first, user_id="u-maya", session_id="s-1")

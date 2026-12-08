@@ -1,5 +1,5 @@
 """Tests for vector_search.py. No Ollama: a fake embedder gives each text a hand-made vector,
-the same 3 named numbers as the toy table in GUIDE.md Part 11 (medical, scheduled, shopping)."""
+the same 3 named numbers as the toy table in GUIDE.md Part 10 (medical, scheduled, shopping)."""
 
 import json
 import os

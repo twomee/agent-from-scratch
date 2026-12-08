@@ -1,4 +1,4 @@
-"""Part 13: the store contract. Every test runs on BOTH stores, so they're interchangeable."""
+"""Part 12: the store contract. Every test runs on BOTH stores, so they're interchangeable."""
 
 import sqlite3
 

@@ -1,4 +1,4 @@
-"""Part 12 experiment: grade 20 answers three ways (you, the code grader, the judge), compare.
+"""Part 11 experiment: grade 20 answers three ways (you, the code grader, the judge), compare.
 
 Run (with OLLAMA_URL and JUDGE_MODEL set; `ollama pull llama3.1:8b` first):
     uv run --env-file .env python experiments/calibrate_judge.py

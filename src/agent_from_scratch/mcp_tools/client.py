@@ -1,4 +1,4 @@
-"""Step 7: turn an MCP server's tools into your Tool registry, so the loop doesn't change.
+"""Part 9: turn an MCP server's tools into your Tool registry, so the loop doesn't change.
 
     with McpToolbox("http://127.0.0.1:8765/mcp", token) as box:
         tools = box.tools()          # tools/list -> {name: Tool(fn, schema)}

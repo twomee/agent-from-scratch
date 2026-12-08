@@ -1,4 +1,4 @@
-"""Part 11 experiment: see the real cosine scores, choose VECTOR_THRESHOLD, and compare recall@3.
+"""Part 10 experiment: see the real cosine scores, choose VECTOR_THRESHOLD, and compare recall@3.
 
 Run (with OLLAMA_URL and EMBED_MODEL set; `ollama pull nomic-embed-text` first):
     uv run --env-file .env python experiments/vector_scores.py

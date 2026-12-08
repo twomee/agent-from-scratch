@@ -1,6 +1,6 @@
-"""Part 11: search the notes by meaning, not by words.
+"""Part 10: search the notes by meaning, not by words.
 
-Two phases (GUIDE.md Part 11):
+Two phases (GUIDE.md Part 10):
 - Index: embed every note line once, keep (file, line, vector) in memory.
 - Query: embed the question, score it against every stored vector (cosine), keep the top-k
   lines above a threshold.

@@ -1,4 +1,4 @@
-"""Part 12: an LLM judge. A second model reads one answer and grades it on one criterion.
+"""Part 11: an LLM judge. A second model reads one answer and grades it on one criterion.
 
 Code graders check strings ("couldn't", "050"). A judge checks a meaning ("did it admit the
 number isn't there, without inventing one?"). But a judge is a model, so it makes mistakes:

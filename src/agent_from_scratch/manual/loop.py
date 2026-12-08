@@ -77,7 +77,7 @@ def run_agent(
 ) -> AgentResult:
     """Run one task. `tracer` (Part 7) receives one event per step; None means no tracing.
 
-    Part 14: may stop with stop_reason "needs_approval" before a tool that requires it. Show
+    Part 13: may stop with stop_reason "needs_approval" before a tool that requires it. Show
     result.pending to a human, then call resume() with their decision.
     """
     tracer = tracer or NullTracer()
@@ -103,7 +103,7 @@ def resume(
     max_turns: int = MAX_TURNS,
     tracer: Tracer | None = None,
 ) -> AgentResult:
-    """Part 14: continue a run that stopped with "needs_approval", with the HUMAN's decision.
+    """Part 13: continue a run that stopped with "needs_approval", with the HUMAN's decision.
 
     `approved` comes from your code (a y/N prompt, a button), never from the messages: nothing
     the model reads or writes can reach this argument.
@@ -210,7 +210,7 @@ def _run_calls(
         )
         decided = decision if index == 0 else None
 
-        # Part 14: stop BEFORE a risky call, unless this is the call the human just decided.
+        # Part 13: stop BEFORE a risky call, unless this is the call the human just decided.
         # Invalid calls are not shown to anyone: the model gets the error, as for any tool.
         if tool is not None and tool.requires_approval and not problems and decided is None:
             result.pending_calls = calls[index:]

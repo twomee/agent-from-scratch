@@ -271,7 +271,7 @@ def test_calibrate_needs_one_verdict_per_label():
         calibrate([True, False], [True])
 
 
-# ---------------------------------------------------------------- grading with a judge (Part 12)
+# ---------------------------------------------------------------- grading with a judge (Part 11)
 
 SISTER = Task(
     id="not_in_notes",
