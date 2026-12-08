@@ -5,9 +5,11 @@ import pytest
 
 from agent_from_scratch.manual.loop import run_agent
 from agent_from_scratch.shared.evals import (
+    Calibration,
     Task,
     TaskFileError,
     ToolExpectation,
+    calibrate,
     grade_outcome,
     grade_trajectory,
     load_tasks,
@@ -245,3 +247,23 @@ def test_recall_at_k_counts_answers_in_the_top_k_and_misses_as_failures():
 def test_recall_at_k_refuses_no_questions():
     with pytest.raises(ValueError):
         recall_at_k([], k=3)
+
+
+# ---------------------------------------------------------------- grader calibration
+def test_calibrate_counts_both_ways_a_grader_is_wrong():
+    you = [True, True, True, False, False, False]
+    grader = [True, False, True, True, False, None]  # a false fail, a false pass, an error
+
+    assert calibrate(you, grader) == Calibration(
+        answers=6, agree=3, false_passes=1, false_fails=1, errors=1, bad_answers=3
+    )
+    assert calibrate(you, grader).false_pass_rate == pytest.approx(1 / 3)
+
+
+def test_an_error_is_never_a_pass():
+    assert calibrate([False], [None]).false_passes == 0
+
+
+def test_calibrate_needs_one_verdict_per_label():
+    with pytest.raises(ValueError):
+        calibrate([True, False], [True])

@@ -151,6 +151,38 @@ def recall_at_k(ranks: list[int | None], k: int) -> float:
     return sum(r is not None and r <= k for r in ranks) / len(ranks)
 
 
+# ---------------------------------------------------------------- grader calibration (Part 12)
+@dataclass(frozen=True)
+class Calibration:
+    """A grader's verdicts against your hand labels (True = pass)."""
+
+    answers: int
+    agree: int
+    false_passes: int  # you said fail, the grader said pass: a failure it HIDES
+    false_fails: int  # you said pass, the grader said fail: a good answer it flags
+    errors: int  # no verdict (unparseable reply): never counted as a pass
+    bad_answers: int  # how many you labeled fail
+
+    @property
+    def false_pass_rate(self) -> float:
+        """Of the answers that should fail, how many got through. The number to decide on."""
+        return self.false_passes / self.bad_answers if self.bad_answers else 0.0
+
+
+def calibrate(labels: list[bool], verdicts: list[bool | None]) -> Calibration:
+    if len(labels) != len(verdicts) or not labels:
+        raise ValueError("need one verdict per label, and at least one")
+    pairs = list(zip(labels, verdicts, strict=True))
+    return Calibration(
+        answers=len(pairs),
+        agree=sum(v is not None and v == y for y, v in pairs),
+        false_passes=sum(y is False and v is True for y, v in pairs),
+        false_fails=sum(y is True and v is False for y, v in pairs),
+        errors=sum(v is None for _, v in pairs),
+        bad_answers=sum(not y for y in labels),
+    )
+
+
 @dataclass(frozen=True)
 class RunGrade:
     task_id: str
