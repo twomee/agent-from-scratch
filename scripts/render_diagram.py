@@ -1,6 +1,6 @@
 """Renders .excalidraw diagrams to PNG for GUIDE.md, with the same converter as the memory map.
 
-    uv run python scripts/render_diagram.py docs/diagrams/step-6-langgraph-graph.excalidraw ...
+    uv run python scripts/render_diagram.py docs/diagrams/part-14-langgraph-graph.excalidraw ...
 
 Each X.excalidraw becomes X.png next to it, 1800 px wide like the other diagrams. Edit the
 .excalidraw file (in Excalidraw, or as JSON), then re-run this. Needs pdftoppm (poppler-utils).

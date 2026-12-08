@@ -12,5 +12,5 @@ do for you, by building each piece yourself first.
 - **The summary:** [docs/part-summaries.pdf](docs/part-summaries.pdf), one card per part.
 - **Model:** `qwen3.5:9b` on a local [Ollama](https://ollama.com) (RTX 3060, 12 GB).
 - **Rule:** the hand-built agent (`src/agent_from_scratch/manual/`) uses only an HTTP client, no
-  agent library; a test enforces it. LangGraph lives apart, in `langgraph_agent/` (step 6), and
+  agent library; a test enforces it. LangGraph lives apart, in `langgraph_agent/` (guide Part 14), and
   MCP in `mcp_tools/` (step 7).

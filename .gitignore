@@ -14,5 +14,5 @@ traces/
 # Claude Code: personal, local-only instructions (never public)
 CLAUDE.local.md
 
-# Part 13: the REPL's saved memory holds what you typed (local only)
+# Part 12: the REPL's saved memory holds what you typed (local only)
 .memory/

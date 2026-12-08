@@ -1,4 +1,4 @@
-"""Step 6: the same agent, written the idiomatic LangGraph way.
+"""Part 14: the same agent, written the idiomatic LangGraph way.
 
 Your manual loop (manual/loop.py), as a graph:
 
@@ -64,7 +64,7 @@ SEARCH_NOTES_DESCRIPTION = (
 
 
 def delete_note_tool(notes_dir: Path) -> BaseTool:
-    """Part 14: the risky tool, the LangGraph way. interrupt() stops the whole graph here; the
+    """Part 13: the risky tool, the LangGraph way. interrupt() stops the whole graph here; the
     checkpointer saves it; resume_graph(..., approved) comes back with the human's answer, and
     the tool runs again from the top, this time getting that answer from interrupt().
 
@@ -104,7 +104,7 @@ def make_tools(notes_dir: Path) -> list[BaseTool]:
 
 
 def thread_id(user_id: str, session_id: str) -> str:
-    """Part 13: the checkpointer's key. A checkpointer knows nothing about users: whoever passes
+    """Part 12: the checkpointer's key. A checkpointer knows nothing about users: whoever passes
     a thread_id gets that thread. Building it from the (verified) user means another user who
     knows your session id lands on a different, empty thread, never on yours."""
     if not user_id or "/" in user_id:
@@ -118,7 +118,7 @@ def build_graph(
     system_prompt: str = SYSTEM_PROMPT,
     checkpointer: BaseCheckpointSaver | None = None,
 ) -> CompiledStateGraph:
-    """checkpointer (Part 13): saves the state after every step, per thread. InMemorySaver
+    """checkpointer (Part 12): saves the state after every step, per thread. InMemorySaver
     dies with the process; SqliteSaver survives a restart (the same as SqliteStore)."""
     bound = model.bind_tools(tools)  # the tool schemas go with every request, like yours
 
@@ -151,7 +151,7 @@ def run_graph(
 
     stream(..., stream_mode="values") yields the state after each step, so if the run fails
     midway we still have every message up to the failure (invoke() would give us nothing).
-    Part 14: may stop with "needs_approval" (an interrupt); continue with resume_graph().
+    Part 13: may stop with "needs_approval" (an interrupt); continue with resume_graph().
     """
     tracer = tracer or NullTracer()
     tracer.event("run_start", agent="langgraph", max_turns=max_turns, content={"user": user_input})
@@ -166,7 +166,7 @@ def resume_graph(
     max_turns: int = MAX_TURNS,
     tracer: Tracer | None = None,
 ) -> AgentResult:
-    """Part 14: continue a thread that stopped at an interrupt, with the HUMAN's decision.
+    """Part 13: continue a thread that stopped at an interrupt, with the HUMAN's decision.
     The result holds what the graph did after the decision."""
     if not isinstance(approved, bool):
         raise TypeError(f"approved must be True or False, got {approved!r}")
@@ -181,7 +181,7 @@ def _run(graph, graph_input, max_turns: int, tracer: Tracer, thread: str | None)
     # One turn = a model step + a tools step. +1 for the final model step that answers.
     config: dict = {"recursion_limit": 2 * max_turns + 1}
     earlier = 0
-    if thread is not None:  # Part 13: continue this thread; the checkpointer adds its history
+    if thread is not None:  # Part 12: continue this thread; the checkpointer adds its history
         config["configurable"] = {"thread_id": thread}
         earlier = len(graph.get_state(config).values.get("messages", []))
         if isinstance(graph_input, Command):

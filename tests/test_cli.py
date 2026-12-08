@@ -74,7 +74,7 @@ def test_dropped_turns_are_announced_never_silent(run):
     assert "left out the 2 oldest messages" in out
 
 
-# ---------------------------------------------------------------- Part 13: --user, --session
+# ---------------------------------------------------------------- Part 12: --user, --session
 @pytest.fixture
 def memory_db(tmp_path, monkeypatch):
     path = tmp_path / "memory.db"

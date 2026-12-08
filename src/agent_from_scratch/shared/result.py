@@ -37,7 +37,7 @@ class AgentResult:
     input_tokens: int = 0  # sum of prompt_eval_count: what all the requests cost
     output_tokens: int = 0  # sum of eval_count
     error: str | None = None  # what failed, for llm_error
-    # Part 14: stop_reason "needs_approval". The calls of the model's last response that haven't
+    # Part 13: stop_reason "needs_approval". The calls of the model's last response that haven't
     # run yet, the first one waiting for a human. Plain dicts, as the model sent them, so the
     # whole paused run can be saved as JSON and resumed later.
     pending_calls: list[dict] = field(default_factory=list)
@@ -52,7 +52,7 @@ class AgentResult:
 
 
 def to_json(result: AgentResult) -> str:
-    """Part 14: a paused run as plain JSON, to save while a human decides (Part 13's idea)."""
+    """Part 13: a paused run as plain JSON, to save while a human decides (Part 12's idea)."""
     return json.dumps(asdict(result), ensure_ascii=False)
 
 

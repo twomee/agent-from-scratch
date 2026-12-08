@@ -20,8 +20,8 @@ Each lab has the same shape:
 ```bash
 cd ~/Documents/agent-from-scratch
 ollama pull qwen3.5:9b                      # the model, about 6.5 GB
-ollama pull nomic-embed-text                # the embedding model for Part 11, about 270 MB
-ollama pull llama3.1:8b                     # the judge for Part 12, about 4.9 GB
+ollama pull nomic-embed-text                # the embedding model for Part 10, about 270 MB
+ollama pull llama3.1:8b                     # the judge for Part 11, about 4.9 GB
 uv sync                                     # the project and dev tools
 uv run pre-commit install                   # lint + secret scan before every commit
 cp .env.example .env
@@ -36,7 +36,7 @@ LLM_TIMEOUT_SECONDS=120
 MCP_URL=http://127.0.0.1:8765/mcp
 MCP_TOKEN=<generated, see below>
 EMBED_MODEL=nomic-embed-text
-VECTOR_THRESHOLD=<measured in the Part 11 lab>
+VECTOR_THRESHOLD=<measured in the Part 10 lab>
 JUDGE_MODEL=llama3.1:8b
 ```
 
@@ -239,7 +239,7 @@ uv run --env-file .env python experiments/trace_runs.py --content
 
 **Goal:** measure reliability over k runs, find the biggest failure category, fix it, re-measure.
 **Predict:** the overall pass rate, the least reliable task, and how many of the tasks pass
-all 5 runs. (There were 10 tasks in Part 8; Part 11 added 3 more, so you'll see 13.)
+all 5 runs. (There were 10 tasks in Part 8; Part 10 added 3 more, so you'll see 13.)
 
 ```bash
 uv run --env-file .env python evals/run.py                      # 13 tasks x 5 runs (a few minutes)
@@ -314,36 +314,7 @@ for a phone number that isn't there. The total hid both changes; the per-task ro
 
 > After any variation, run `git status`: it must be clean before you commit anything.
 
-### Step 6: The same agent in LangGraph
-
-**Goal:** with the same tools, prompt and error policy, a framework scores the same; the
-difference is in its defaults.
-**Predict:** higher, lower, or the same as your loop's 96%?
-
-```bash
-uv run --env-file .env python evals/run.py 5 --agent=langgraph
-```
-
-**What we got:** 94–96%, the same as the manual loop, at the same tokens and speed.
-
-**Variation: LangGraph's default** (a tool that raises crashes the run):
-
-```bash
-sed -i 's/ToolNode(tools, handle_tool_errors=True)/ToolNode(tools)/' \
-  src/agent_from_scratch/langgraph_agent/agent.py
-uv run pytest -q tests/test_langgraph_agent.py -k raises          # deterministic: see the crash
-uv run --env-file .env python evals/run.py 5 --agent=langgraph     # the real model: maybe
-git checkout -- src/agent_from_scratch/langgraph_agent/agent.py   # restore
-```
-
-**Look at:** the test **fails** with `(None, 'error')`: a tool raised, and the run ended with no
-answer. In the eval, look for a run with `stop_reason = error`.
-**What we got:** the test fails every time. The eval crashes a run **only when the model happens
-to write an expression `calculate` rejects**: once we got 92% with one crashed run in `compare`;
-another time 90% with no crash at all. The test is the reliable demo; the eval shows how rare,
-and how silent, the failure is in practice.
-
-### Step 7: MCP
+### Part 9: MCP
 
 **Goal:** the same tool, served by a separate process over HTTP with auth; the agent's loop
 doesn't change.
@@ -378,7 +349,7 @@ requests grew ~15–30 tokens (the SDK's schema). Failures were only in tasks th
 
 Stop the server with Ctrl+C in terminal 1.
 
-### Part 11: RAG: search by meaning, not by words
+### Part 10: RAG: search by meaning, not by words
 
 **Goal:** see the real scores, choose the threshold from them, watch one question go through
 both searches, then measure keyword vs. vector on the same tasks.
@@ -448,7 +419,7 @@ or did the model misuse it?
 - **No regressions:** every old task kept its score. `trip` still skips `calculate` (1-3/5), a
   model problem the search can't fix.
 
-### Part 12: LLM-as-judge: grade what code can't
+### Part 11: LLM-as-judge: grade what code can't
 
 **Goal:** check whether an LLM judge grades `not_in_notes` better than the code grader, by
 comparing both against your own labels, then use it in the eval.
@@ -494,7 +465,7 @@ uv run --env-file .env python evals/run.py 5 --judge            # not_in_notes g
 - **Decision:** the code grader stays the default; `--judge` is there for when answers get
   less clear (DECISIONS 27).
 
-### Part 13: Persistent memory: survive a restart
+### Part 12: Persistent memory: survive a restart
 
 **Goal:** quit the REPL, start it again, and continue; then prove another user can't.
 **Predict:** after a restart with the same session, does the model know your name? What
@@ -535,7 +506,7 @@ no rows for Maya after `/forget`.
 `cannot open that session: session 's-7fdc0228' is not yours`, and the error says nothing about
 what's inside.
 
-### Part 14: Human-in-the-loop: ask before acting
+### Part 13: Human-in-the-loop: ask before acting
 
 **Goal:** the agent stops before deleting a note, asks you, and does nothing unless you say
 `y`; then pause, quit, and decide later.
@@ -564,6 +535,45 @@ tool result is `denied: ...` and `notes now:` still lists `travel.md`.
 `Run delete_note(file='travel.md')? [y/N]`. Enter: denied, and the note stayed. The model
 answered that it couldn't delete without approval, and asked to confirm: it can ask again, but
 it can't approve. With `--later`, it paused on the same call and printed an id to resume with.
+
+### Part 14: The same agent in LangGraph
+
+**Goal:** with the same tools, prompt and error policy, a framework scores the same; the
+difference is in its defaults.
+**Predict:** higher, lower, or the same as your loop's 96%?
+
+```bash
+uv run --env-file .env python evals/run.py 5 --agent=langgraph
+```
+
+**What we got:** 94–96%, the same as the manual loop, at the same tokens and speed.
+
+**Variation: LangGraph's default** (a tool that raises crashes the run):
+
+```bash
+sed -i 's/ToolNode(tools, handle_tool_errors=True)/ToolNode(tools)/' \
+  src/agent_from_scratch/langgraph_agent/agent.py
+uv run pytest -q tests/test_langgraph_agent.py -k raises          # deterministic: see the crash
+uv run --env-file .env python evals/run.py 5 --agent=langgraph     # the real model: maybe
+git checkout -- src/agent_from_scratch/langgraph_agent/agent.py   # restore
+```
+
+**Look at:** the test **fails** with `(None, 'error')`: a tool raised, and the run ended with no
+answer. In the eval, look for a run with `stop_reason = error`.
+**What we got:** the test fails every time. The eval crashes a run **only when the model happens
+to write an expression `calculate` rejects**: once we got 92% with one crashed run in `compare`;
+another time 90% with no crash at all. The test is the reliable demo; the eval shows how rare,
+and how silent, the failure is in practice.
+
+**Memory and approval, the LangGraph way** (no model needed: the tests use a scripted one):
+
+```bash
+uv run pytest -v tests/test_langgraph_agent.py -k "thread or restart or deleting or approved or denied"
+```
+
+**Look at:** a thread that remembers an earlier run; the same thread after a "restart" with
+`SqliteSaver`; another user with the same session id getting an empty thread; and a graph that
+stops at `interrupt()` before deleting, then resumes with `True` or `False`.
 
 ### The memory map and the diagrams
 

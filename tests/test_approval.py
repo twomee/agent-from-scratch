@@ -1,4 +1,4 @@
-"""Part 14: the loop stops before a risky tool, and only the human's decision continues it."""
+"""Part 13: the loop stops before a risky tool, and only the human's decision continues it."""
 
 import pytest
 
@@ -145,7 +145,7 @@ def test_a_paused_run_survives_a_restart_as_json(notes):
     llm = ScriptedLLM(asks(call("delete_note", file="travel.md")))
     paused = run_agent("Delete my travel notes", llm, tools(notes))
 
-    saved = to_json(paused)  # e.g. into Part 13's store; the program quits
+    saved = to_json(paused)  # e.g. into Part 12's store; the program quits
     loaded = from_json(saved)
 
     result = resume(loaded, True, ScriptedLLM(says("Deleted.")), tools(notes))

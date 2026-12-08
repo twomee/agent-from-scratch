@@ -1,4 +1,4 @@
-"""Step 7: the MCP server and client. Real HTTP for auth (a server on a free local port),
+"""Part 9: the MCP server and client. Real HTTP for auth (a server on a free local port),
 in-process for the rest."""
 
 import socket

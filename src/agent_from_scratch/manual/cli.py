@@ -1,7 +1,7 @@
 """A small REPL to talk to the model. Thin on purpose: input, print, nothing else.
 
 Run:  OLLAMA_URL=http://localhost:11434 MODEL=qwen3.5:9b uv run agent-from-scratch
-      ... uv run agent-from-scratch --user maya                 # Part 13: saved to disk
+      ... uv run agent-from-scratch --user maya                 # Part 12: saved to disk
       ... uv run agent-from-scratch --user maya --session s-1a2b  # resume that session
 Commands:  /remember <fact>  keep a fact for good    /facts  list them
            /reset  forget the conversation (facts stay)   /quit  exit
@@ -16,7 +16,7 @@ from agent_from_scratch.manual.conversation import Conversation
 from agent_from_scratch.manual.llm import LLMError, LLMSettings, chat
 from agent_from_scratch.manual.store import SessionOwnershipError, SqliteStore
 
-# Local only and gitignored: it holds what you typed. Part 13.
+# Local only and gitignored: it holds what you typed. Part 12.
 MEMORY_DB = Path(".memory") / "memory.db"
 
 SYSTEM_PROMPT = "You are a helpful assistant. Answer briefly."

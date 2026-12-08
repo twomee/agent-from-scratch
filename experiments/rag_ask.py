@@ -1,4 +1,4 @@
-"""Part 11 experiment: ask the agent one question, once with each search, and watch RAG happen.
+"""Part 10 experiment: ask the agent one question, once with each search, and watch RAG happen.
 
 Run (with OLLAMA_URL, MODEL, EMBED_MODEL and VECTOR_THRESHOLD set):
     uv run --env-file .env python experiments/rag_ask.py "When is my doctor visit?"

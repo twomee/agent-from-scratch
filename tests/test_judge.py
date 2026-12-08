@@ -1,4 +1,4 @@
-"""Part 12: the judge. A fake model returns canned replies, so no Ollama is needed."""
+"""Part 11: the judge. A fake model returns canned replies, so no Ollama is needed."""
 
 import json
 

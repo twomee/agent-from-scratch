@@ -49,7 +49,7 @@ class Task:
     max_turns: int | None = None
     max_tool_calls: int | None = None
     no_failed_calls: bool = True
-    # Part 12: grade the answer's MEANING with an LLM judge instead of answer_all_of/none_of,
+    # Part 11: grade the answer's MEANING with an LLM judge instead of answer_all_of/none_of,
     # when the eval runs with a judge. Without one, the code fields still grade it.
     judge_criterion: str | None = None
 
@@ -158,7 +158,7 @@ def pass_hat_k(n: int, c: int, k: int) -> float:
     return comb(c, k) / comb(n, k)
 
 
-# ---------------------------------------------------------------- retrieval metrics (Part 11)
+# ---------------------------------------------------------------- retrieval metrics (Part 10)
 def rank_of(results: list[str], answer_line: str) -> int | None:
     """1-based position of the first result that contains the answer line, or None if absent."""
     return next((i for i, r in enumerate(results, start=1) if answer_line in r), None)
@@ -172,7 +172,7 @@ def recall_at_k(ranks: list[int | None], k: int) -> float:
     return sum(r is not None and r <= k for r in ranks) / len(ranks)
 
 
-# ---------------------------------------------------------------- grader calibration (Part 12)
+# ---------------------------------------------------------------- grader calibration (Part 11)
 @dataclass(frozen=True)
 class Calibration:
     """A grader's verdicts against your hand labels (True = pass)."""
@@ -276,7 +276,7 @@ def run_task(
 ) -> list[RunGrade]:
     """Run one task k times, grade each run, and record each verdict in its trace.
 
-    judge (Part 12): when given, tasks with a judge_criterion are graded by meaning.
+    judge (Part 11): when given, tasks with a judge_criterion are graded by meaning.
     """
     grades = []
     for run in range(1, k + 1):

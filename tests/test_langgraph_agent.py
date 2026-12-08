@@ -198,7 +198,7 @@ def test_a_trace_has_the_same_shape_as_the_manual_one(tmp_path):
     assert "14th" not in str(events)  # metadata only, like the manual agent
 
 
-# ---------------------------------------------------------------- Part 13: checkpointer
+# ---------------------------------------------------------------- Part 12: checkpointer
 def test_a_thread_remembers_earlier_runs_and_reports_only_this_run(tmp_path):
     model = ScriptedChatModel(replies=[say("Nice to meet you, Maya!"), say("You're Maya.")])
     graph = build_graph(model, make_tools(tmp_path), checkpointer=InMemorySaver())
@@ -252,7 +252,7 @@ def model_inputs(graph, thread):
     return [m.content for m in state.values.get("messages", [])]
 
 
-# ---------------------------------------------------------------- Part 14: interrupt
+# ---------------------------------------------------------------- Part 13: interrupt
 def risky_graph(tmp_path, *replies):
     (tmp_path / "travel.md").write_text("- Flight.\n", encoding="utf-8")
     model = ScriptedChatModel(replies=list(replies))
