@@ -1,4 +1,4 @@
-"""Builds docs/part-summaries.pdf: the memory map of the guide and roadmap steps 6-7.
+"""Builds docs/part-summaries.pdf: the memory map of the guide, Parts 0-15.
 
 For each part: the core idea in one line, the key principles, and the part's diagram. The guide's
 diagrams are drawn from their .excalidraw sources as vector shapes, so they stay sharp at any
@@ -215,6 +215,70 @@ PARTS = [
         ],
     ),
     (
+        "PART 10",
+        "RAG",
+        "Search by <b>meaning</b>, not by words: the question and every note line become "
+        "vectors, and the closest lines go to the model.",
+        [
+            "<b>Index</b> once: embed every note line. <b>Query</b>: embed the question, "
+            "score it against every line (<b>cosine</b>: 1 = same direction, ~0 = unrelated)",
+            "Keep the <b>top-k</b> above a <b>threshold</b>. Choose the threshold from the "
+            "queries the model <b>really sends</b>, not from your own phrasing",
+            "Measure retrieval and the answer <b>separately</b>: <b>recall@k</b> (was the right "
+            "line found?), then the Part 8 graders (was the answer right?)",
+            "RAG is <b>one more tool</b>: same name and schema as keyword search, so the eval "
+            "changes one thing only",
+        ],
+    ),
+    (
+        "PART 11",
+        "LLM-as-judge",
+        "A second model grades a <b>meaning</b> code can't check, and is trusted only after "
+        "you <b>calibrate</b> it against your own labels.",
+        [
+            "One criterion per judge, everything it needs <b>in the prompt</b> (question, tool "
+            "results, answer); it calls no tools",
+            "<b>Strict JSON</b> verdict, temperature 0; any parse or model error is a "
+            "<b>fail</b>, never a pass",
+            "Calibrate: <b>agreement</b> with your labels and the <b>false-pass rate</b> (the "
+            "costly mistake)",
+            "Use a judge from a <b>different model family</b> (self-preference bias); it costs "
+            "a model call per answer, so code graders first",
+        ],
+    ),
+    (
+        "PART 12",
+        "Persistent memory",
+        "Memory that survives a restart: <b>load on start, append every message</b>, to a "
+        "store outside the process.",
+        [
+            "<b>Short-term</b> = one session's messages (key: session). <b>Long-term</b> = the "
+            "user's facts, shared by all their sessions (key: user)",
+            "One <b>Store</b> interface, two implementations (in memory, SQLite), the same "
+            "contract tests for both",
+            "<b>Every read checks the owner</b>: knowing a session id is not owning it (IDOR). "
+            "The user id comes from the verified token",
+            "<b>Forget</b> = real deletes (cascade to messages). Production: Redis/DynamoDB for "
+            "sessions, Postgres + vectors for facts",
+        ],
+    ),
+    (
+        "PART 13",
+        "Human-in-the-loop",
+        "Before a risky tool, the loop <b>stops and asks</b> a human; the model can't approve "
+        "itself.",
+        [
+            "The tool is marked <b>requires_approval</b>; the loop returns "
+            "<b>needs_approval</b> with the pending call, without running it",
+            "<b>resume(result, approved)</b>: yes runs it; no sends <b>DENIED</b> back as the "
+            "tool result, so the model can answer",
+            "The pause is <b>data</b> (to_json/from_json): approve now, or tomorrow from "
+            "another process",
+            "The default is <b>no</b>, and the decision comes from a channel the model "
+            "<b>can't write to</b>",
+        ],
+    ),
+    (
         "PART 14",
         "LangGraph",
         "A framework is <b>your loop, packaged</b>: same tools + prompt + error policy → the "
@@ -233,6 +297,21 @@ PARTS = [
             "Buys less code and room to grow; costs <b>hidden defaults</b>",
         ],
     ),
+    (
+        "PART 15",
+        "The map",
+        "Every managed product is <b>your loop, plus X</b>: you can now judge what it saves "
+        "and what it costs.",
+        [
+            "<b>messages</b> → Memory (short-term) · <b>facts</b> → Memory (long-term) · "
+            "<b>vector search</b> → Knowledge Bases",
+            "<b>tool registry</b> → Gateway (MCP) · <b>validating a call</b> → Interceptor · "
+            "<b>auth before the loop</b> → Identity",
+            "<b>the loop + a server</b> → Runtime · <b>traces</b> → Observability · <b>eval + "
+            "judge</b> → Evaluations",
+            "Next: <b>deploy</b> it (AgentCore Runtime, Gateway, Identity)",
+        ],
+    ),
 ]
 
 REPO_DIAGRAMS = {
@@ -244,6 +323,10 @@ REPO_DIAGRAMS = {
     "PART 7": "part-7-tracing.excalidraw",
     "PART 8": "part-8-pass-at-k.excalidraw",
     "PART 9": "part-9-mcp-two-hops.excalidraw",
+    "PART 10": "part-10-rag-index-query.excalidraw",
+    "PART 11": "part-11-judge-calibration.excalidraw",
+    "PART 12": "part-12-persistent-memory.excalidraw",
+    "PART 13": "part-13-approval.excalidraw",
     "PART 14": "part-14-langgraph-graph.excalidraw",
 }
 DIAGRAM_WIDTH = 150 * mm
