@@ -17,6 +17,9 @@ from zoneinfo import ZoneInfo
 class Tool:
     fn: Callable[..., str]  # always returns text: the result becomes a message's content
     schema: dict  # exactly what goes into the request's "tools" list
+    # Part 14: the loop stops and asks a human before running it (anything that deletes,
+    # sends or pays). The flag is in OUR code, so nothing the model reads can change it.
+    requires_approval: bool = False
 
 
 def _schema(name: str, description: str, properties: dict, required: list[str]) -> dict:
@@ -155,3 +158,35 @@ def build_registry(notes_dir: Path) -> dict[str, Tool]:
             ),
         ),
     }
+
+
+# ---------------------------------------------------------------- delete_note (Part 14)
+class NoteNotFoundError(ValueError):
+    """An expected error, safe to show the model: the file isn't a note in the folder."""
+
+
+def delete_note(file: str, notes_dir: Path) -> str:
+    """Delete one note. Only a bare `name.md` directly in notes_dir: "../x", "a/b.md" and
+    absolute paths are refused, so the model can't reach any other file."""
+    if Path(file).name != file or not file.endswith(".md"):
+        raise NoteNotFoundError(f"{file!r} is not a note name like 'travel.md'")
+    path = notes_dir / file
+    if not path.is_file():
+        raise NoteNotFoundError(f"there is no note {file!r}")
+    path.unlink()
+    return f"deleted {file}"
+
+
+def delete_note_tool(notes_dir: Path) -> Tool:
+    """Kept out of build_registry on purpose: the eval's tasks never see a delete tool."""
+    return Tool(
+        lambda file: delete_note(file, notes_dir),
+        _schema(
+            "delete_note",
+            "Delete one of the user's note files, for good. Use only when the user asks to "
+            "delete or clean up notes.",
+            {"file": {"type": "string", "description": "the note's file name, e.g. travel.md"}},
+            ["file"],
+        ),
+        requires_approval=True,
+    )

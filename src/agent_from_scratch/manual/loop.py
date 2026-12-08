@@ -22,6 +22,7 @@ import json
 import time
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from agent_from_scratch.manual.llm import LLMError
 from agent_from_scratch.manual.validation import validate
@@ -74,53 +75,93 @@ def run_agent(
     max_turns: int = MAX_TURNS,
     tracer: Tracer | None = None,
 ) -> AgentResult:
-    """Run one task. `tracer` (Part 7) receives one event per step; None means no tracing."""
+    """Run one task. `tracer` (Part 7) receives one event per step; None means no tracing.
+
+    Part 14: may stop with stop_reason "needs_approval" before a tool that requires it. Show
+    result.pending to a human, then call resume() with their decision.
+    """
     tracer = tracer or NullTracer()
     started = time.perf_counter()
     tracer.event(
         "run_start", tools=sorted(tools), max_turns=max_turns, content={"user": user_input}
     )
-    result = _loop(user_input, llm, tools, system_prompt, max_turns, tracer)
-    tracer.event(
-        "run_end",
-        stop_reason=result.stop_reason,
-        turns=result.turns,
-        tool_calls=len(result.tool_calls),
-        failed_tool_calls=sum(c.failed for c in result.tool_calls),
-        in_tokens=result.input_tokens,
-        out_tokens=result.output_tokens,
-        ms=_ms_since(started),
-        error=result.error,
-        content={"answer": result.answer},
-    )
-    return result
-
-
-def _loop(
-    user_input: str,
-    llm: LLMFn,
-    tools: dict[str, Tool],
-    system_prompt: str,
-    max_turns: int,
-    tracer: Tracer,
-) -> AgentResult:
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_input},
     ]
-    schemas = [tool.schema for tool in tools.values()]
     result = AgentResult(None, "max_turns", 0, messages=messages)
-    seen_calls: Counter[str] = Counter()
-    unknown_calls = 0
+    _drive(result, llm, tools, max_turns, tracer, decision=None)
+    return _finish(result, tracer, started)
 
-    for turn in range(1, max_turns + 1):
+
+def resume(
+    result: AgentResult,
+    approved: bool,
+    llm: LLMFn,
+    tools: dict[str, Tool],
+    *,
+    max_turns: int = MAX_TURNS,
+    tracer: Tracer | None = None,
+) -> AgentResult:
+    """Part 14: continue a run that stopped with "needs_approval", with the HUMAN's decision.
+
+    `approved` comes from your code (a y/N prompt, a button), never from the messages: nothing
+    the model reads or writes can reach this argument.
+    """
+    if result.stop_reason != "needs_approval" or not result.pending_calls:
+        raise ValueError(f"nothing to resume: the run stopped with {result.stop_reason!r}")
+    if not isinstance(approved, bool):  # "n" is a truthy string: only a real bool decides
+        raise TypeError(f"approved must be True or False, got {approved!r}")
+    tracer = tracer or NullTracer()
+    started = time.perf_counter()
+    tracer.event(
+        "approval", name=result.pending.name, args=result.pending.arguments, approved=approved
+    )
+    _drive(result, llm, tools, max_turns, tracer, decision=approved)
+    return _finish(result, tracer, started)
+
+
+DENIED = "denied: the user did not approve this action, so it did not run. Don't retry it."
+
+
+@dataclass
+class _Guards:
+    """The loop's limits, rebuilt from the result on resume, so a pause can't reset them."""
+
+    seen: Counter[str]
+    unknown: int
+
+
+def _drive(
+    result: AgentResult,
+    llm: LLMFn,
+    tools: dict[str, Tool],
+    max_turns: int,
+    tracer: Tracer,
+    decision: bool | None,
+) -> None:
+    """The loop. Starts after result.turns, and first finishes any calls that were paused."""
+    messages = result.messages
+    schemas = [tool.schema for tool in tools.values()]
+    guards = _Guards(
+        seen=Counter(_key(c.name, c.arguments) for c in result.tool_calls),
+        unknown=sum(c.name not in tools for c in result.tool_calls),
+    )
+    if result.pending_calls:  # resuming: the first pending call gets the human's decision
+        calls, result.pending_calls = result.pending_calls, []
+        if stop := _run_calls(calls, result, tools, tracer, result.turns, guards, decision):
+            _stop(result, stop)
+            return
+
+    for turn in range(result.turns + 1, max_turns + 1):
         result.turns = turn
         started = time.perf_counter()
         try:
             response = llm(messages, schemas)
         except LLMError as error:  # retries, if any, already happened inside `llm`
             tracer.event("llm_error", turn=turn, ms=_ms_since(started), error=str(error))
-            return _stop(result, "llm_error", error=str(error))
+            _stop(result, "llm_error", error=str(error))
+            return
         result.input_tokens += response.get("prompt_eval_count", 0)
         result.output_tokens += response.get("eval_count", 0)
 
@@ -142,52 +183,101 @@ def _loop(
         calls = message.get("tool_calls") or []
         if not calls:  # the model chose to answer
             result.answer = message.get("content", "")
-            return _stop(result, "answered")
-
-        # One response may hold several calls (parallel tool calls). Run every one of them.
-        for call in calls:
-            name = call["function"]["name"]
-            arguments = call["function"].get("arguments") or {}
-
-            # Same tool, same arguments, again: it will get the same result. Stop the loop.
-            key = f"{name}:{json.dumps(arguments, sort_keys=True, default=str)}"
-            seen_calls[key] += 1
-            if seen_calls[key] > MAX_IDENTICAL_CALLS:
-                return _stop(result, "loop_detected")
-
-            started = time.perf_counter()
-            tool = tools.get(name)
-            if tool is None:
-                unknown_calls += 1
-                if unknown_calls > MAX_UNKNOWN_TOOL_CALLS:
-                    return _stop(result, "unknown_tool")
-                text = f"error: there is no tool named {name!r}. Available tools: "
-                text += ", ".join(sorted(tools))
-                failed = True
-            elif problems := validate(arguments, tool.schema["function"].get("parameters", {})):
-                text = f"error: invalid arguments for {name}: " + "; ".join(problems)
-                failed = True
-            else:
-                text, failed = run_tool(tool, name, arguments)  # OUR code runs it
-
-            result.tool_calls.append(ToolCallRecord(name, arguments, text, failed))
-            messages.append({"role": "tool", "tool_name": name, "content": text})
-            tracer.event(
-                "tool_call",
-                turn=turn,
-                name=name,
-                args=arguments,  # kept on purpose, see trace.py
-                ok=not failed,
-                ms=_ms_since(started),
-                result_chars=len(text),
-                # Errors are kept: short, about our code, and you need them most when debugging.
-                # They may echo an argument, which is already recorded above.
-                error=text if failed else None,
-                content={"result": text},
-            )
+            _stop(result, "answered")
+            return
+        if stop := _run_calls(calls, result, tools, tracer, turn, guards, decision=None):
+            _stop(result, stop)
+            return
 
     # Your decision (B): a cap, then stop and say why. Never a made-up answer.
-    return _stop(result, "max_turns")
+    _stop(result, "max_turns")
+
+
+def _run_calls(
+    calls: list[dict],
+    result: AgentResult,
+    tools: dict[str, Tool],
+    tracer: Tracer,
+    turn: int,
+    guards: _Guards,
+    decision: bool | None,
+) -> str | None:
+    """Run one response's calls (parallel tool calls), in order. Returns a stop reason, or None
+    to keep looping. `decision` applies to calls[0] only: the call the human was shown."""
+    for index, call in enumerate(calls):
+        name = call["function"]["name"]
+        arguments = call["function"].get("arguments") or {}
+        tool = tools.get(name)
+        problems = (
+            validate(arguments, tool.schema["function"].get("parameters", {})) if tool else []
+        )
+        decided = decision if index == 0 else None
+
+        # Part 14: stop BEFORE a risky call, unless this is the call the human just decided.
+        # Invalid calls are not shown to anyone: the model gets the error, as for any tool.
+        if tool is not None and tool.requires_approval and not problems and decided is None:
+            result.pending_calls = calls[index:]
+            tracer.event("approval_needed", turn=turn, name=name, args=arguments)
+            return "needs_approval"
+
+        # Same tool, same arguments, again: it will get the same result. Stop the loop.
+        guards.seen[_key(name, arguments)] += 1
+        if guards.seen[_key(name, arguments)] > MAX_IDENTICAL_CALLS:
+            return "loop_detected"
+
+        started = time.perf_counter()
+        if tool is None:
+            guards.unknown += 1
+            if guards.unknown > MAX_UNKNOWN_TOOL_CALLS:
+                return "unknown_tool"
+            text = f"error: there is no tool named {name!r}. Available tools: "
+            text += ", ".join(sorted(tools))
+            failed = True
+        elif problems:
+            text = f"error: invalid arguments for {name}: " + "; ".join(problems)
+            failed = True
+        elif tool.requires_approval and decided is False:
+            text, failed = DENIED, False  # the tool never runs; the model is told why
+        else:
+            text, failed = run_tool(tool, name, arguments)  # OUR code runs it
+
+        result.tool_calls.append(ToolCallRecord(name, arguments, text, failed))
+        result.messages.append({"role": "tool", "tool_name": name, "content": text})
+        tracer.event(
+            "tool_call",
+            turn=turn,
+            name=name,
+            args=arguments,  # kept on purpose, see trace.py
+            ok=not failed,
+            ms=_ms_since(started),
+            result_chars=len(text),
+            # Errors are kept: short, about our code, and you need them most when debugging.
+            # They may echo an argument, which is already recorded above.
+            error=text if failed else None,
+            content={"result": text},
+        )
+    return None
+
+
+def _key(name: str, arguments: dict) -> str:
+    return f"{name}:{json.dumps(arguments, sort_keys=True, default=str)}"
+
+
+def _finish(result: AgentResult, tracer: Tracer, started: float) -> AgentResult:
+    tracer.event(
+        "run_end",
+        stop_reason=result.stop_reason,
+        turns=result.turns,
+        tool_calls=len(result.tool_calls),
+        failed_tool_calls=sum(c.failed for c in result.tool_calls),
+        in_tokens=result.input_tokens,
+        out_tokens=result.output_tokens,
+        ms=_ms_since(started),
+        error=result.error,
+        content={"answer": result.answer},
+        pending=str(result.pending) if result.pending else None,
+    )
+    return result
 
 
 def _ms_since(started: float) -> int:
