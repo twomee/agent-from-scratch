@@ -1,13 +1,23 @@
 """The LangGraph agent, tested without a real model: a fake chat model that replays AIMessages."""
 
 import ast
+import sqlite3
 from pathlib import Path
 
+import pytest
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.sqlite import SqliteSaver
 
-from agent_from_scratch.langgraph_agent.agent import _to_result, build_graph, make_tools, run_graph
+from agent_from_scratch.langgraph_agent.agent import (
+    _to_result,
+    build_graph,
+    make_tools,
+    run_graph,
+    thread_id,
+)
 from agent_from_scratch.shared.trace import JsonlTracer, read_trace
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "agent_from_scratch"
@@ -183,3 +193,57 @@ def test_a_trace_has_the_same_shape_as_the_manual_one(tmp_path):
     ]
     assert events[-1]["stop_reason"] == "answered"
     assert "14th" not in str(events)  # metadata only, like the manual agent
+
+
+# ---------------------------------------------------------------- Part 13: checkpointer
+def test_a_thread_remembers_earlier_runs_and_reports_only_this_run(tmp_path):
+    model = ScriptedChatModel(replies=[say("Nice to meet you, Maya!"), say("You're Maya.")])
+    graph = build_graph(model, make_tools(tmp_path), checkpointer=InMemorySaver())
+    thread = thread_id("u-maya", "s-1")
+
+    run_graph(graph, "My name is Maya.", thread=thread)
+    second = run_graph(graph, "What's my name?", thread=thread)
+
+    assert second.answer == "You're Maya."
+    assert second.turns == 1  # this run only, not the whole thread
+    sent = model_inputs(graph, thread)
+    assert sent[:3] == ["My name is Maya.", "Nice to meet you, Maya!", "What's my name?"]
+
+
+def test_the_thread_survives_a_restart_with_sqlite(tmp_path):
+    path = tmp_path / "graph.db"
+    first = build_graph(
+        ScriptedChatModel(replies=[say("Hi Maya")]),
+        make_tools(tmp_path),
+        checkpointer=SqliteSaver(sqlite3.connect(path, check_same_thread=False)),
+    )
+    run_graph(first, "My name is Maya.", thread=thread_id("u-maya", "s-1"))
+
+    again = build_graph(  # a new process: a new graph, the same file
+        ScriptedChatModel(replies=[]),
+        make_tools(tmp_path),
+        checkpointer=SqliteSaver(sqlite3.connect(path, check_same_thread=False)),
+    )
+
+    assert model_inputs(again, thread_id("u-maya", "s-1")) == ["My name is Maya.", "Hi Maya"]
+
+
+def test_another_user_with_my_session_id_gets_an_empty_thread(tmp_path):
+    graph = build_graph(
+        ScriptedChatModel(replies=[say("Hi Maya")]),
+        make_tools(tmp_path),
+        checkpointer=InMemorySaver(),
+    )
+    run_graph(graph, "My name is Maya.", thread=thread_id("u-maya", "s-1"))
+
+    assert model_inputs(graph, thread_id("u-dana", "s-1")) == []
+
+
+def test_a_user_id_cannot_forge_another_thread():
+    with pytest.raises(ValueError):
+        thread_id("u-dana/../u-maya", "s-1")
+
+
+def model_inputs(graph, thread):
+    state = graph.get_state({"configurable": {"thread_id": thread}})
+    return [m.content for m in state.values.get("messages", [])]

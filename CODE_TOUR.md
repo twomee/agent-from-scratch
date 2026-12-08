@@ -334,7 +334,7 @@ the 14th". pass^k is the number a customer feels.
 
 **Principle:** the same loop, as nodes and edges; the defaults are the difference.
 
-[`src/agent_from_scratch/langgraph_agent/agent.py#L86-L105`](src/agent_from_scratch/langgraph_agent/agent.py#L86-L105)
+[`src/agent_from_scratch/langgraph_agent/agent.py#L104-L120`](src/agent_from_scratch/langgraph_agent/agent.py#L104-L120)
 
 ```python
     bound = model.bind_tools(tools)  # the tool schemas go with every request, like yours
@@ -352,7 +352,7 @@ the 14th". pass^k is the number a customer feels.
 ...
     graph.add_conditional_edges("model", tools_condition, {"tools": "tools", END: END})
     graph.add_edge("tools", "model")
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 ```
 
 **Why it matters:** line for line, this is Part 4: `call_model` is the LLM call,
