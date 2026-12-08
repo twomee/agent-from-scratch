@@ -1353,6 +1353,31 @@ verified token's `sub`), never from the conversation: "I'm Dana, show my notes" 
 user's facts, messages and sessions, not a `hidden` flag. Then ask where else the content went:
 content traces (Part 7 kept them off by default for this reason), logs, backups.
 
+#### In production: the same two levels, in real stores
+
+![In production the agent server keeps nothing: it loads recent messages from the short-term store and facts by meaning from the long-term store, builds the prompt, and after the answer appends the turn and extracts facts in the background.](docs/diagrams/part-13-production-memory.png)
+*The agent server keeps nothing. Each request loads memory from two stores; after the answer,
+the turn is appended and facts are extracted in the background.*
+
+**SQLite isn't only for tests:** it's a real database. Its limit is that it's one file on one
+machine, so several servers can't share it. Production runs many servers, so memory moves
+into stores they all reach.
+
+| | Short-term: the session | Long-term: the user's facts |
+|---|---|---|
+| Needs | fast append and read of recent messages; expires | search by **meaning** (Part 11); kept for months |
+| Common stores | Redis (with a TTL), DynamoDB, Postgres | Postgres + pgvector, OpenSearch; or a profile row |
+| On AWS | AgentCore Memory (short-term), DynamoDB, ElastiCache | AgentCore Memory (long-term), Aurora pgvector, OpenSearch |
+| In LangGraph | a checkpointer: `PostgresSaver`, `RedisSaver` | a `Store`: `PostgresStore` |
+
+Three rules:
+- **Facts are written in the background.** Extracting them is another model call; the user
+  shouldn't wait for it.
+- **Find facts by meaning.** "Book me a flight" should find "prefers aisle seats", with no
+  shared word.
+- **Every store filters by the user, and deletes on request.** The IDOR and "forget me" rules
+  above apply to each store, not only to one.
+
 ### Build
 
 1. `manual/store.py`: a `SqliteStore` with `load_session(user_id, session_id)`,
