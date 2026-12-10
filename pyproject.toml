@@ -1,15 +1,22 @@
 [project]
 name = "agent-from-scratch"
-version = "0.1.0"
+version = "0.2.0"
 description = "An LLM agent built by hand: no framework, just HTTP calls to a local model and a loop"
 readme = "README.md"
 requires-python = ">=3.12"
+# The core: the hand-built loop, its tools and the MCP client. Light on purpose, so an app can
+# depend on it (agent-evals packages it into an AgentCore Runtime zip).
 dependencies = [
     "httpx>=0.29.0",
+    "mcp>=2.3.0",
+]
+
+[project.optional-dependencies]
+# Part 14 only: install with agent-from-scratch[langgraph].
+langgraph = [
     "langchain-ollama>=1.2.0",
     "langgraph>=1.2.25",
     "langgraph-checkpoint-sqlite>=3.1.3",
-    "mcp>=2.3.0",
 ]
 
 [project.scripts]
@@ -21,6 +28,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "agent-from-scratch[langgraph]",  # the tests and the eval cover the LangGraph agent too
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
