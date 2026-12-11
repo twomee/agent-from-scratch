@@ -148,7 +148,7 @@ STOP = ["Observation:"]  # the model must not write the tool's result itself
 **Principle:** the model asks; your code appends the request, runs every call, appends each
 result, and calls the model again.
 
-[`src/agent_from_scratch/manual/loop.py#L176-L185`](src/agent_from_scratch/manual/loop.py#L176-L185)
+[`src/agent_from_scratch/manual/loop.py#L190-L199`](src/agent_from_scratch/manual/loop.py#L190-L199)
 
 ```python
         # The model's own request goes into the history BEFORE the results: the model is
@@ -162,7 +162,7 @@ result, and calls the model again.
         if stop := _run_calls(calls, result, tools, tracer, turn, guards, decision=None):
 ```
 
-[`src/agent_from_scratch/manual/loop.py#L204-L242`](src/agent_from_scratch/manual/loop.py#L204-L242)
+[`src/agent_from_scratch/manual/loop.py#L218-L256`](src/agent_from_scratch/manual/loop.py#L218-L256)
 
 ```python
     for index, call in enumerate(calls):
@@ -223,7 +223,7 @@ exactly this in LangGraph: 92%).
 **Principle:** every failure has one planned response; temporary LLM errors are retried,
 permanent ones stop at once.
 
-[`src/agent_from_scratch/manual/loop.py#L221-L234`](src/agent_from_scratch/manual/loop.py#L221-L234)
+[`src/agent_from_scratch/manual/loop.py#L235-L248`](src/agent_from_scratch/manual/loop.py#L235-L248)
 
 ```python
         guards.seen[_key(name, arguments)] += 1
@@ -618,7 +618,7 @@ so it can wait for an answer tomorrow.
 
 **Stop before the call, unless this is the call the human just decided.**
 
-[`src/agent_from_scratch/manual/loop.py#L215-L237`](src/agent_from_scratch/manual/loop.py#L215-L237)
+[`src/agent_from_scratch/manual/loop.py#L229-L251`](src/agent_from_scratch/manual/loop.py#L229-L251)
 
 ```python
         if tool is not None and tool.requires_approval and not problems and decided is None:
@@ -632,7 +632,7 @@ so it can wait for an answer tomorrow.
 
 **Resume: the decision comes from your code, never from the messages.**
 
-[`src/agent_from_scratch/manual/loop.py#L97-L114`](src/agent_from_scratch/manual/loop.py#L97-L114)
+[`src/agent_from_scratch/manual/loop.py#L111-L128`](src/agent_from_scratch/manual/loop.py#L111-L128)
 
 ```python
 def resume(

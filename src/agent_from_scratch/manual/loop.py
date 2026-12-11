@@ -74,19 +74,33 @@ def run_agent(
     system_prompt: str = SYSTEM_PROMPT,
     max_turns: int = MAX_TURNS,
     tracer: Tracer | None = None,
+    history: list[dict] | None = None,
 ) -> AgentResult:
     """Run one task. `tracer` (Part 7) receives one event per step; None means no tracing.
+
+    `history`: earlier messages of the same session, loaded from a Store, sent between the
+    system prompt and the new message. The model is stateless: this list IS the session.
+    Every message in it is paid for again on every turn, so the caller decides what to keep.
 
     Part 13: may stop with stop_reason "needs_approval" before a tool that requires it. Show
     result.pending to a human, then call resume() with their decision.
     """
+    history = list(history or [])  # a copy: the run appends to it, the caller's list stays
+    if any(message.get("role") == "system" for message in history):
+        # The system prompt is ours, set by code. A stored one would let old data override it.
+        raise ValueError("history must not contain a system message")
     tracer = tracer or NullTracer()
     started = time.perf_counter()
     tracer.event(
-        "run_start", tools=sorted(tools), max_turns=max_turns, content={"user": user_input}
+        "run_start",
+        tools=sorted(tools),
+        max_turns=max_turns,
+        history_messages=len(history),
+        content={"user": user_input},
     )
     messages = [
         {"role": "system", "content": system_prompt},
+        *history,
         {"role": "user", "content": user_input},
     ]
     result = AgentResult(None, "max_turns", 0, messages=messages)
