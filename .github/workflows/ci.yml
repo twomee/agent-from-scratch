@@ -48,4 +48,11 @@ jobs:
       - name: Dependency vulnerability scan (pip-audit)
         run: |
           uv export --locked --no-hashes --no-emit-project > requirements-audit.txt
-          uvx pip-audit --strict -r requirements-audit.txt
+          # orjson 3.13.0: 4 advisories with no fixed release yet (2026-12-11). orjson comes only
+          # from the optional langgraph extra (dev); it is not in the deployed agent. Each ID is
+          # ignored on its own, never the package. Remove these when Dependabot bumps orjson.
+          uvx pip-audit --strict -r requirements-audit.txt \
+            --ignore-vuln PYSEC-2026-4403 \
+            --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 \
+            --ignore-vuln PYSEC-2026-4406
